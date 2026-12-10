@@ -107,3 +107,23 @@
 /* active toolbar button (pin) */
 .sb-key.sb-tool.sb-active { background-color: #3a3b3f; color: #8ab4f8; }
 .sb-theme-light .sb-key.sb-tool.sb-active { background-color: #d2d5da; color: #1a73e8; }
+
+/* on-screen gamepad */
+.sb-key.sb-pad-zone { background-color: transparent; }
+.sb-key.sb-pad { background-color: #2b2c30; color: #c4c7c5; border-radius: 10px; }
+.sb-key.sb-pad.sb-pressed { background-color: #5f6368; color: #ffffff; }
+.sb-stick-base { background-color: rgba(255, 255, 255, 0.06); border: 2px solid rgba(255, 255, 255, 0.18); }
+.sb-stick-knob { background-color: rgba(255, 255, 255, 0.28); }
+.sb-stick-knob.sb-active { background-color: rgba(138, 180, 248, 0.75); }
+.sb-dpad-bar { background-color: #3a3b3f; border-radius: 6px; }
+.sb-key.sb-pad-face { color: #ffffff; font-weight: bold; }
+.sb-key.sb-pad-a { background-color: #3d8b40; }
+.sb-key.sb-pad-b { background-color: #c0392b; }
+.sb-key.sb-pad-x { background-color: #2f6fc0; }
+.sb-key.sb-pad-y { background-color: #d4a514; }
+.sb-key.sb-pad-face.sb-pressed { background-color: #ffffff; color: #1e1f22; }
+.sb-theme-light .sb-key.sb-pad { background-color: #d2d5da; color: #3c4043; box-shadow: none; }
+.sb-theme-light .sb-stick-base { background-color: rgba(0, 0, 0, 0.05); border-color: rgba(0, 0, 0, 0.2); }
+.sb-theme-light .sb-stick-knob { background-color: rgba(0, 0, 0, 0.25); }
+.sb-theme-light .sb-dpad-bar { background-color: #bdc1c6; }
+.sb-theme-light .sb-key.sb-pad-zone { background-color: transparent; box-shadow: none; }

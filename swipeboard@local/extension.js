@@ -80,6 +80,7 @@ const SPECIAL = {
     EMOJI:    {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
     P_EMOJI:  {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
     P_EMOTE:  {type: 'layer', to: 'emoticon', w: 1, text: ':3', cls: 'sb-mod', small: true},
+    P_PAD:    {type: 'layer', to: 'gamepad',  w: 1, text: '🎮', cls: 'sb-mod'},
     HIDE:     {type: 'hide',  w: 1,   icon: 'go-down-symbolic', cls: 'sb-mod'},
     SPACE:    {type: 'space', w: 3,   text: '', cls: ''},
     SPACE_P:  {type: 'space', w: 2.5, text: '', cls: ''},
@@ -128,7 +129,7 @@ const keyvalOf = name => Clutter[`KEY_${name}`];
 
 const BOTTOM_LETTERS = ['SYM', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
 const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', 'FN', ',', 'SPACE2', '.', 'HIDE', 'ENTER'];
-const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'SPACE35', 'HIDE', 'BKSP2'];
+const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_PAD', 'SPACE_P', 'HIDE', 'BKSP2'];
 
 const LAYERS = {
     letters: [
@@ -161,7 +162,15 @@ const LAYERS = {
         {keys: BOTTOM_SYMBOLS},
     ],
 };
-const PANEL_LAYERS = ['emoji', 'emoticon'];
+const PANEL_LAYERS = ['emoji', 'emoticon', 'gamepad'];
+
+// Virtual Xbox 360 controller (see helper/virtual_pad.py)
+const PAD_BTN = {
+    A: 0x130, B: 0x131, X: 0x133, Y: 0x134, LB: 0x136, RB: 0x137,
+    BACK: 0x13a, START: 0x13b, GUIDE: 0x13c, L3: 0x13d, R3: 0x13e,
+};
+const PAD_STICK = {L: [0x00, 0x01], R: [0x03, 0x04]};   // [X axis, Y axis]
+const EV_KEY = 1, EV_ABS = 3, ABS_HAT0X = 0x10, ABS_HAT0Y = 0x11;
 
 const LONG_PRESS = {
     a: [...'àáâäæãåā'],
@@ -322,6 +331,9 @@ class SwipeBoard {
         this._side = null;
         this._stripKeys = [];
         this._sideKeys = [];
+        this._zoneKeys = [];
+        this._padState = null;
+        this._unredirectOff = false;
     }
 
     get visible() {
@@ -439,6 +451,7 @@ class SwipeBoard {
         this._lastSwipe = null;
         this._target = 'app';
         this._releaseAllMods();
+        this._syncUnredirect(false);
         this.actor.hide();
         this._removeChrome();
     }
@@ -557,6 +570,7 @@ class SwipeBoard {
         this._suggKeys = [];
         this._stripKeys = [];
         this._sideKeys = [];
+        this._zoneKeys = [];
     }
 
     // Creates the actor for a key and registers it.
@@ -625,11 +639,14 @@ class SwipeBoard {
         } else {
             const bottomH = rowUnit;
             const contentH = this._height - pad - y - bottomH;
-            if (this._layer === 'emoji')
+            if (this._layer === 'gamepad')
+                this._buildGamepad(this._left, pad, this._innerW, this._height - 2 * pad, true);
+            else if (this._layer === 'emoji')
                 this._buildEmojiPanel(topRow, y, contentH);
             else
                 this._buildEmoticonPanel(topRow, y, contentH);
-            this._buildKeyRow({keys: BOTTOM_PANELS}, y + contentH, bottomH);
+            if (this._layer !== 'gamepad')
+                this._buildKeyRow({keys: BOTTOM_PANELS}, y + contentH, bottomH);
             for (const k of this._keys) {
                 if (k.type === 'layer' && k.to === this._layer)
                     k.actor.add_style_class_name('sb-active');
@@ -662,6 +679,7 @@ class SwipeBoard {
         this._updateShiftVisuals();
         this._updateModVisuals();
         this._renderSuggestions();
+        this._syncUnredirect(this._shown && this._gamepadVisible());
     }
 
     // ----- one-handed side panel -------------------------------------------
@@ -674,7 +692,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard'].includes(p) ? p : 'emoji';
+        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard', 'gamepad'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -685,7 +703,7 @@ class SwipeBoard {
         const panel = this._sidePanel();
 
         const tabs = [['symbols', '?123'], ['numpad', 'F+NUM'], ['emoji', '☺'], ['emoticon', ':3'],
-            ['clipboard', '📋']];
+            ['clipboard', '📋'], ['gamepad', '🎮']];
         // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
         // Tools sit at the panel's inner edge, next to the keyboard.
         const toolW = Math.min(topH * 1.6, sw * 0.08);
@@ -716,6 +734,8 @@ class SwipeBoard {
             this._buildSideSymbols(sx, y, sw, contentH);
         else if (panel === 'clipboard')
             this._buildClipboard(sx, y, sw, contentH);
+        else if (panel === 'gamepad')
+            this._buildGamepad(sx, y, sw, contentH, false);
         else
             this._buildSidePage(panel, sx, y, sw, contentH);
     }
@@ -881,6 +901,264 @@ class SwipeBoard {
             if (this._shown && this._side && this._sidePanel() === 'clipboard' && !this._pointers.size)
                 this._buildKeys();
         });
+    }
+
+    // ----- on-screen gamepad -----------------------------------------------
+
+    _gamepadVisible() {
+        return this._layer === 'gamepad' || (!!this._side && this._sidePanel() === 'gamepad');
+    }
+
+    // Fullscreen games can bypass the compositor ("unredirect"), which would
+    // hide the controller; keep compositing while it's on screen.
+    _syncUnredirect(want) {
+        if (want === this._unredirectOff)
+            return;
+        try {
+            if (want)
+                global.compositor.disable_unredirect();
+            else
+                global.compositor.enable_unredirect();
+            this._unredirectOff = want;
+        } catch (e) {
+            console.warn(`[SwipeBoard] unredirect: ${e.message}`);
+        }
+    }
+
+    _ensurePad() {
+        // Only (re)try when we haven't asked yet or the helper wasn't running.
+        // A real failure (no permission / no driver) needs setup + a new login.
+        if (this._padState !== null && this._padState !== 'noengine')
+            return;
+        if (!this._engine?.ready) {
+            this._padState = 'noengine';
+            return;
+        }
+        this._padState = 'opening';
+        const ok = this._engine.request({type: 'pad_open'}, msg => {
+            this._padState = msg.ok ? 'ok' : msg.error || 'error';
+            if (this._shown && this._gamepadVisible() && !this._pointers.size)
+                this._buildKeys();
+        });
+        if (!ok)
+            this._padState = 'noengine';
+    }
+
+    _padProblem() {
+        switch (this._padState) {
+        case 'ok':
+        case 'opening':
+            return null;
+        case 'permission':
+            return 'One-time setup needed:\nrun ./setup-gamepad.sh, then log out and in';
+        case 'missing':
+            return 'Controller driver not loaded:\nrun ./setup-gamepad.sh';
+        case 'noengine':
+            return 'The controller needs the helper:\nrun ./doctor.sh';
+        default:
+            return `Controller error: ${this._padState}`;
+        }
+    }
+
+    _padSend(events) {
+        this._engine?.send({type: 'pad', ev: events});
+    }
+
+    _deco(actor) {
+        this.actor.add_child(actor);
+        this._keys.push({type: 'deco', actor, x: 0, y: 0, w: 0, h: 0});
+        return actor;
+    }
+
+    _circle(cx, cy, d, cls) {
+        const a = new St.Widget({
+            style_class: cls,
+            reactive: false,
+            width: Math.round(d),
+            height: Math.round(d),
+            style: `border-radius: ${this._cssPx(d / 2, false)}px;`,
+        });
+        a.set_position(Math.round(cx - d / 2), Math.round(cy - d / 2));
+        return this._deco(a);
+    }
+
+    // withNav: main page (adds ABC / hide); otherwise it lives in the side panel.
+    _buildGamepad(x, y, w, h, withNav) {
+        this._ensurePad();
+        const add = withNav
+            ? (k, o) => {
+                const key = this._addKey(k, null, o);
+                this._zoneKeys.push(key);
+                return key;
+            }
+            : (k, o) => this._addSideKey(k, o);
+        const round = (key, d) => {
+            key.actor.style = `border-radius: ${this._cssPx(d / 2, false)}px;`;
+            return key;
+        };
+
+        // shoulder row: LT LB ··· Back Guide Start ··· RB RT
+        const sh = Math.max(h * 0.2, 36);
+        const sw = w * 0.12;
+        add({type: 'pad-trig', axis: 0x02, text: 'LT', x, y, w: sw, h: sh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+        add({type: 'pad-btn', btn: 'LB', text: 'LB', x: x + sw, y, w: sw, h: sh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+        add({type: 'pad-btn', btn: 'RB', text: 'RB', x: x + w - 2 * sw, y, w: sw, h: sh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+        add({type: 'pad-trig', axis: 0x05, text: 'RT', x: x + w - sw, y, w: sw, h: sh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+        const midW = Math.min(w * 0.3, sh * 6);
+        const midX = x + (w - midW) / 2;
+        [['BACK', '⧉'], ['GUIDE', '⊗'], ['START', '≡']].forEach(([btn, text], i) => {
+            add({type: 'pad-btn', btn, text, x: midX + i * midW / 3, y, w: midW / 3, h: sh, cls: 'sb-mod sb-pad'},
+                {fontScale: 0.45});
+        });
+
+        // main area: L stick | D-pad | centre | ABXY | R stick
+        const zy = y + sh + 6;
+        const zh = y + h - zy;
+        const stickW = w * 0.25;
+        const padW = w * 0.15;
+        const centreW = w - 2 * stickW - 2 * padW;
+        let cx = x;
+        for (const [stick, zx] of [['L', x], ['R', x + w - stickW]]) {
+            const key = add({type: 'pad-stick', stick, x: zx, y: zy, w: stickW, h: zh, cls: 'sb-pad-zone'}, {});
+            key.baseD = Math.min(stickW, zh) * 0.85;
+            key.knobD = key.baseD * 0.45;
+            key.homeX = zx + stickW / 2;
+            key.homeY = zy + zh / 2;
+            key.base = this._circle(key.homeX, key.homeY, key.baseD, 'sb-stick-base');
+            key.knob = this._circle(key.homeX, key.homeY, key.knobD, 'sb-stick-knob');
+        }
+        cx += stickW;
+
+        // D-pad (one zone, 8 directions; slide between them)
+        const dpad = add({type: 'pad-dpad', x: cx, y: zy, w: padW, h: zh, cls: 'sb-pad-zone'}, {});
+        const dc = [cx + padW / 2, zy + zh / 2];
+        const arm = Math.min(padW, zh) * 0.3;
+        const bar = (bx, by, bw, bh) => {
+            const a = new St.Widget({style_class: 'sb-dpad-bar', reactive: false,
+                width: Math.round(bw), height: Math.round(bh)});
+            a.set_position(Math.round(bx), Math.round(by));
+            return this._deco(a);
+        };
+        bar(dc[0] - arm * 1.6, dc[1] - arm * 0.5, arm * 3.2, arm);
+        bar(dc[0] - arm * 0.5, dc[1] - arm * 1.6, arm, arm * 3.2);
+        dpad.arm = arm;
+        cx += padW;
+
+        // centre: L3 R3 (+ ABC / hide on the main page), or a setup message
+        const problem = this._padProblem();
+        if (problem) {
+            add({type: 'noop', x: cx, y: zy, w: centreW, h: withNav ? zh * 0.6 : zh, cls: 'sb-message', text: problem},
+                {fontScale: Math.min(0.09, 22 / zh)});
+        } else {
+            const bh = Math.min(zh / 3, sh);
+            add({type: 'pad-btn', btn: 'L3', text: 'L3', x: cx, y: zy, w: centreW / 2, h: bh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+            add({type: 'pad-btn', btn: 'R3', text: 'R3', x: cx + centreW / 2, y: zy, w: centreW / 2, h: bh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+        }
+        if (withNav) {
+            const bh = Math.min(zh / 3, sh);
+            add({...SPECIAL.ABC, x: cx, y: zy + zh - bh, w: centreW / 2, h: bh}, {fontScale: 0.3});
+            add({...SPECIAL.HIDE, x: cx + centreW / 2, y: zy + zh - bh, w: centreW / 2, h: bh}, {});
+        }
+        cx += centreW;
+
+        // ABXY diamond, Xbox colours
+        const b = Math.min(padW, zh) / 3.1;
+        const ac = [cx + padW / 2, zy + zh / 2];
+        [['Y', 0, -1], ['A', 0, 1], ['X', -1, 0], ['B', 1, 0]].forEach(([btn, ox, oy]) => {
+            const kx = ac[0] + ox * b * 1.05 - b / 2;
+            const ky = ac[1] + oy * b * 1.05 - b / 2;
+            round(add({type: 'pad-btn', btn, text: btn, x: kx, y: ky, w: b, h: b,
+                cls: `sb-pad-face sb-pad-${btn.toLowerCase()}`}, {fontScale: 0.42, gap: 4}), b - 4);
+        });
+    }
+
+    _padPress(p, x, y) {
+        const k = p.key;
+        switch (k.type) {
+        case 'pad-btn':
+            this._padSend([[EV_KEY, PAD_BTN[k.btn], 1]]);
+            break;
+        case 'pad-trig':
+            this._padSend([[EV_ABS, k.axis, 255]]);
+            break;
+        case 'pad-stick':
+            // floating stick: it centres wherever your thumb lands
+            p.cx = x;
+            p.cy = y;
+            p.last = [0, 0];
+            k.base.set_position(Math.round(x - k.baseD / 2), Math.round(y - k.baseD / 2));
+            k.knob.set_position(Math.round(x - k.knobD / 2), Math.round(y - k.knobD / 2));
+            k.knob.add_style_class_name('sb-active');
+            break;
+        case 'pad-dpad':
+            p.hat = [0, 0];
+            this._padDpad(p, x, y);
+            break;
+        }
+    }
+
+    _padMove(p, x, y) {
+        const k = p.key;
+        if (k.type === 'pad-dpad') {
+            this._padDpad(p, x, y);
+            return;
+        }
+        if (k.type !== 'pad-stick')
+            return;
+        const r = k.baseD / 2;
+        let dx = x - p.cx, dy = y - p.cy;
+        const len = Math.hypot(dx, dy);
+        if (len > r) {
+            dx *= r / len;
+            dy *= r / len;
+        }
+        k.knob.set_position(Math.round(p.cx + dx - k.knobD / 2), Math.round(p.cy + dy - k.knobD / 2));
+        const vx = Math.round(dx / r * 32767);
+        const vy = Math.round(dy / r * 32767);   // evdev: down is positive, like the screen
+        if (Math.abs(vx - p.last[0]) + Math.abs(vy - p.last[1]) < 400)
+            return;
+        p.last = [vx, vy];
+        const [ax, ay] = PAD_STICK[k.stick];
+        this._padSend([[EV_ABS, ax, vx], [EV_ABS, ay, vy]]);
+    }
+
+    _padDpad(p, x, y) {
+        const k = p.key;
+        const dx = x - (k.x + k.w / 2);
+        const dy = y - (k.y + k.h / 2);
+        const dead = k.arm * 0.35;
+        const hx = Math.abs(dx) > dead && Math.abs(dx) > Math.abs(dy) * 0.45 ? Math.sign(dx) : 0;
+        const hy = Math.abs(dy) > dead && Math.abs(dy) > Math.abs(dx) * 0.45 ? Math.sign(dy) : 0;
+        if (hx === p.hat[0] && hy === p.hat[1])
+            return;
+        p.hat = [hx, hy];
+        this._padSend([[EV_ABS, ABS_HAT0X, hx], [EV_ABS, ABS_HAT0Y, hy]]);
+    }
+
+    _padRelease(p) {
+        const k = p.key;
+        switch (k.type) {
+        case 'pad-btn':
+            this._padSend([[EV_KEY, PAD_BTN[k.btn], 0]]);
+            break;
+        case 'pad-trig':
+            this._padSend([[EV_ABS, k.axis, 0]]);
+            break;
+        case 'pad-stick': {
+            const [ax, ay] = PAD_STICK[k.stick];
+            this._padSend([[EV_ABS, ax, 0], [EV_ABS, ay, 0]]);
+            try {
+                k.base.set_position(Math.round(k.homeX - k.baseD / 2), Math.round(k.homeY - k.baseD / 2));
+                k.knob.set_position(Math.round(k.homeX - k.knobD / 2), Math.round(k.homeY - k.knobD / 2));
+                k.knob.remove_style_class_name('sb-active');
+            } catch (e) {} // keys may have been rebuilt
+            break;
+        }
+        case 'pad-dpad':
+            this._padSend([[EV_ABS, ABS_HAT0X, 0], [EV_ABS, ABS_HAT0Y, 0]]);
+            break;
+        }
+        p.mode = 'gpad-done';
     }
 
     // Pin: keep the keyboard up even when the app says to hide (e.g. while
@@ -1150,6 +1428,9 @@ class SwipeBoard {
 
     _hit(x, y) {
         const inside = k => x >= k.x && x < k.x + k.w && y >= k.y && y < k.y + k.h;
+        const zone = this._zoneKeys.find(inside);
+        if (zone)
+            return zone;
         if (this._strip && x >= this._strip.x && x < this._strip.x + this._strip.w)
             return this._stripKeys.find(inside) ?? null;
         if (this._side && x >= this._side.x && x < this._side.x + this._side.w)
@@ -1321,6 +1602,12 @@ class SwipeBoard {
         if (key.type === 'char')
             this._showPreview(p);
 
+        if (key.type.startsWith('pad-')) {
+            p.mode = 'gpad';
+            this._padPress(p, x, y);
+            return;
+        }
+
         // Held modifier: down now, up when the finger lifts.
         if (key.type === 'holdmod') {
             const kv = keyvalOf(key.key);
@@ -1369,6 +1656,10 @@ class SwipeBoard {
         const dx = x - p.startX;
         const dy = y - p.startY;
 
+        if (p.mode === 'gpad') {
+            this._padMove(p, x, y);
+            return;
+        }
         if (p.mode === 'popup') {
             this._updatePopup(p);
             return;
@@ -1458,6 +1749,9 @@ class SwipeBoard {
         p.path.push({x, y, t});
 
         switch (p.mode) {
+        case 'gpad':
+            this._padRelease(p);
+            break;
         case 'popup':
             this._commitPopup(p);
             break;
@@ -1497,6 +1791,8 @@ class SwipeBoard {
             this._setTrail(null);
         if (p.mode === 'holdmod')
             this._releaseHeld(p, false);
+        if (p.mode === 'gpad')
+            this._padRelease(p);
         if (!this._pointers.size)
             this._releaseStrayHeld();
     }
@@ -1563,6 +1859,8 @@ class SwipeBoard {
         for (const p of this._pointers.values()) {
             if (p.mode === 'holdmod')
                 this._releaseHeld(p, false);
+            if (p.mode === 'gpad')
+                this._padRelease(p);
             this._clearTimer(p);
             this._closePopup(p);
             this._hidePreview(p);

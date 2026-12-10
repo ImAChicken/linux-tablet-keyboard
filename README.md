@@ -89,6 +89,15 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **:3** opens emoticons and kaomoji, like >//<, uwu and (╯°□°)╯︵ ┻━┻. ★ holds your own, which you add in settings.
 - For GIFs, use the app's own GIF picker (Discord, Telegram and others have one).
 
+**Game controller 🎮**
+- A virtual **Xbox 360 controller**. Games, Steam and Proton see it as a real wired Xbox pad.
+  Open it from the emoji page's bottom row (**🎮**) or the side panel's 🎮 tab in one-handed mode.
+- One-time setup, which asks for your password: `./setup-gamepad.sh`, then log out and back in.
+  It installs the same kind of rule Steam uses so you can create virtual input devices.
+- Layout: two **floating sticks** that centre wherever your thumb lands, a **D-pad** (slide between
+  directions), **A B X Y**, **LB/RB**, **LT/RT**, **Back · Guide · Start**, **L3/R3**. Use as many fingers at once as you like.
+- Tip: **pin** the keyboard while gaming so it doesn't close.
+
 ## Settings
 
 Open **Extensions** (or Extension Manager), find SwipeBoard and click the ⚙ button.

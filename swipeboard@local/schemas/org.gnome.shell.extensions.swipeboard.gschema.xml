@@ -57,6 +57,7 @@
         <choice value="emoji"/>
         <choice value="emoticon"/>
         <choice value="clipboard"/>
+        <choice value="gamepad"/>
       </choices>
       <default>"emoji"</default>
       <summary>What fills the space beside the one-handed keyboard</summary>

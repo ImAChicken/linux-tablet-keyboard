@@ -9,6 +9,9 @@ Talks JSON lines over stdin/stdout. Requests carry an "id"; replies echo it.
   predict   {"prev": "thank", "n": 3}                    -> {"words": [...]}
   learn     {"prev": "thank", "word": "you"}             (no reply)
   forget    {}                                           (no reply; wipes learned words)
+  pad_open  {}                        -> {"ok": true} | {"error": "permission" | "missing" | ...}
+  pad       {"ev": [[type, code, value], ...]}           (no reply; virtual Xbox 360 pad)
+  pad_close {}                                           (no reply)
 
 On startup it prints {"type": "ready", "model": true|false, "context": true|false}.
 Run with --selftest to check the install.
@@ -25,6 +28,10 @@ import time
 os.environ.setdefault("EXECUTORCH_PYBINDINGS_TENSOR_OUTPUT", "executorch")
 
 import numpy as np  # noqa: E402
+
+# Run with python -I, so add our own folder for virtual_pad.py.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from virtual_pad import VirtualPad, open_error_reason  # noqa: E402
 
 DATA_DIR = os.path.join(
     os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "swipeboard")
@@ -373,6 +380,7 @@ def serve():
     user = UserModel()
     lex = Lexicon(user)
     encoder = load_encoder()
+    pad = VirtualPad()
     log(f"ready in {time.time() - t0:.1f}s ({len(lex.prob)} words, "
         f"context={'yes' if lex.has_context else 'no'}, model={'yes' if encoder else 'no'})")
     emit({"type": "ready", "model": encoder is not None, "context": lex.has_context})
@@ -399,6 +407,16 @@ def serve():
                     lex.learn(prev, req.get("word", ""))
                 elif kind == "forget":
                     user.forget()
+                elif kind == "pad":
+                    pad.emit(tuple(e) for e in req.get("ev") or [])
+                elif kind == "pad_open":
+                    try:
+                        pad.open()
+                        emit({"id": rid, "ok": True})
+                    except OSError as e:
+                        emit({"id": rid, "error": open_error_reason(e)})
+                elif kind == "pad_close":
+                    pad.close()
                 elif kind == "swipe":
                     if encoder is None:
                         emit({"id": rid, "error": "model-missing", "words": []})
@@ -419,6 +437,10 @@ def serve():
                     emit({"id": rid, "error": str(e), "words": []})
     finally:
         user.save()
+        try:
+            pad.close()
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------
