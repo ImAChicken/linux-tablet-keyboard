@@ -237,6 +237,13 @@ class SwipeBoard {
         this._selection = global.display.get_selection();
         this._selectionId = this._selection.connect('owner-changed',
             (_s, type, source) => this._onClipboardChanged(type, source));
+        this._focusId = global.display.connect('notify::focus-window', () => {
+            this._history = '';
+            this._lastSwipe = null;
+            this._lastSpace = 0;
+            if (this._shown)
+                this._clearSuggestions();
+        });
 
         this._layer = 'letters';
         this._target = 'app';          // 'app' or 'gifquery' (typing into the GIF search box)
@@ -390,6 +397,7 @@ class SwipeBoard {
         }
         this._settings.disconnect(this._settingsId);
         this._selection.disconnect(this._selectionId);
+        global.display.disconnect(this._focusId);
         this._vdev = null;
         this.actor.destroy();
         this.actor = null;
@@ -1587,6 +1595,7 @@ class SwipeBoard {
 
         if (key.type !== 'space')
             this._lastSpace = 0;
+        const swiped = this._lastSwipe;
         if (key.type !== 'shift' && key.type !== 'layer')
             this._lastSwipe = null;
 
@@ -1597,7 +1606,12 @@ class SwipeBoard {
                 ch = ch.toUpperCase();
             if (!/[\p{L}']/u.test(ch))
                 this._learnCurrentWord();
-            this._commit(ch);
+            // Typing a letter straight after a swiped word starts a new word (like Gboard).
+            // Sent as one commit so GNOME doesn't merge away the space.
+            if (swiped && /[\p{L}\p{N}]/u.test(ch) && this._history.endsWith(swiped.word))
+                this._commit(` ${ch}`);
+            else
+                this._commit(ch);
             if (this._shift === 'once')
                 this._setShift('off');
             this._requestCompletions();
@@ -1848,6 +1862,10 @@ class SwipeBoard {
 
     // Text before the cursor as reported by the app, or null if unknown.
     _textBefore() {
+        // Apps that don't talk to the input method (many Chromium/Electron apps)
+        // leave GNOME holding the previous app's text: ignore it then.
+        if (!this._hasImFocus())
+            return null;
         try {
             const im = Main.inputMethod;
             const text = im?._surroundingText;
@@ -1879,6 +1897,8 @@ class SwipeBoard {
     // Safety check before deleting text: if the app tells us what's before
     // the cursor, make sure it really ends with what we're about to replace.
     _contextMatches(str) {
+        if (!this._hasImFocus())
+            return true;
         let text, cursor;
         try {
             text = Main.inputMethod?._surroundingText;
