@@ -112,3 +112,7 @@
 /* long-press symbol shown in the corner of letter keys */
 .sb-hint { color: rgba(232, 234, 237, 0.55); }
 .sb-theme-light .sb-hint { color: rgba(32, 33, 36, 0.5); }
+
+/* active toolbar button (pin) */
+.sb-key.sb-tool.sb-active { background-color: #3a3b3f; color: #8ab4f8; }
+.sb-theme-light .sb-key.sb-tool.sb-active { background-color: #d2d5da; color: #1a73e8; }

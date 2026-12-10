@@ -47,6 +47,7 @@ const SETTINGS = {
     'theme': ['theme', 'string'],
     'text-scale': ['textScale', 'double'],
     'one-handed': ['oneHanded', 'boolean'],
+    'pinned': ['pinned', 'boolean'],
     'one-handed-side': ['oneHandSide', 'string'],
     'one-handed-width': ['oneHandWidth', 'double'],
     'one-handed-panel': ['oneHandPanel', 'string'],
@@ -686,23 +687,25 @@ class SwipeBoard {
 
         const tabs = [['numpad', '123'], ['emoji', '☺'], ['emoticon', ':3'], ['gif', 'GIF'], ['clipboard', '📋']];
         // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
+        // Tools sit at the panel's inner edge, next to the keyboard.
         const toolW = Math.min(topH * 1.6, sw * 0.08);
-        const toolsW = toolW * 3 + 12;
+        const toolsW = toolW * 4 + 12;
         const tabW = (sw - toolsW) / tabs.length;
         const right = this.cfg.oneHandSide !== 'left';   // keyboard on the right -> panel on the left
-        const tabsX = right ? sx + toolsW : sx;
-        const toolsX = right ? sx : sx + sw - toolsW;
+        const tabsX = right ? sx : sx + toolsW;
+        const toolsX = right ? sx + sw - toolsW + 12 : sx;
         tabs.forEach(([value, text], i) => {
             this._addSideKey({type: 'sidetab', panel: value, text, x: tabsX + i * tabW, y: pad, w: tabW, h: topH,
                 cls: `sb-tab ${value === panel ? 'sb-active' : ''}`}, {fontScale: 0.4, gap: 4});
         });
         [
+            this._pinSpec(),
             {type: 'settings', icon: 'emblem-system-symbolic'},
             {type: 'onehand-swap', text: '⇄'},
             {type: 'onehand-full', text: '▭'},
         ].forEach((t, i) => {
-            this._addSideKey({...t, x: toolsX + i * toolW, y: pad, w: toolW, h: topH, cls: 'sb-tool'},
-                {fontScale: 0.5, iconScale: 0.5, gap: 4});
+            this._addSideKey({...t, x: toolsX + i * toolW, y: pad, w: toolW, h: topH,
+                cls: `sb-tool ${t.active ? 'sb-active' : ''}`}, {fontScale: 0.5, iconScale: 0.5, gap: 4});
         });
 
         const y = pad + topH;
@@ -835,6 +838,12 @@ class SwipeBoard {
         });
     }
 
+    // Pin: keep the keyboard up even when the app says to hide (e.g. while
+    // selecting text with your finger).
+    _pinSpec() {
+        return {type: 'pin', icon: 'view-pin-symbolic', active: this.cfg.pinned};
+    }
+
     _buildKeyRow(row, y, rh) {
         const unit = this._unit;
         const rowInfo = {y, h: rh, keys: []};
@@ -875,6 +884,10 @@ class SwipeBoard {
         if (!this._side) {
             tool({type: 'settings', icon: 'emblem-system-symbolic'}, {iconScale: 0.5});
             tool({type: 'onehand', text: this.cfg.oneHandSide === 'left' ? '◧' : '◨'});
+            const pin = this._pinSpec();
+            this._addKey({...pin, x, y: topRow.y, w: toolW, h: topRow.h,
+                cls: `sb-tool ${pin.active ? 'sb-active' : ''}`}, topRow, {gap: 4, iconScale: 0.5});
+            x += toolW;
         }
         const slotW = (this._left + this._innerW - x) / 3;
         for (let i = 0; i < 3; i++) {
@@ -1643,6 +1656,9 @@ class SwipeBoard {
         case 'onehand':
             this._settings.set_boolean('one-handed', true);
             return;
+        case 'pin':
+            this._settings.set_boolean('pinned', !this.cfg.pinned);
+            return;
         case 'keyval':
             // Tab / arrows / shortcuts can move focus out of the text box;
             // stay open through that, like Gboard (Esc may close as normal).
@@ -2327,7 +2343,7 @@ export default class SwipeBoardExtension extends Extension {
         this._connect(Main.inputMethod, 'input-panel-state', (_im, state) => {
             switch (state) {
             case Clutter.InputPanelState.OFF:
-                if (!this._board.holdingOpen)
+                if (!this._board.holdingOpen && !this._board.cfg.pinned)
                     this._board.hide();
                 break;
             case Clutter.InputPanelState.ON:

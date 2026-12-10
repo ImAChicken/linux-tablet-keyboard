@@ -55,9 +55,11 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **Hold backspace** to delete. After about a second it speeds up to whole words. **Slide left from backspace** also deletes whole words.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
 - **⚙** (top left) opens the settings.
+- **📌 Pin** (next to ⚙) keeps the keyboard open even when the app says to close it, for example while
+  you select text with your finger. Tap it again to unpin. ⌄ still hides the keyboard.
 - **◨** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
-  It's the same physical size in landscape and portrait. In one-handed mode, **⚙**, **⇄** (switch sides)
-  and **▭** (back to full width) sit at the outer end of the side panel's tab row, so the suggestion bar
+  It's the same physical size in landscape and portrait. In one-handed mode, **📌**, **⚙**, **⇄** (switch sides)
+  and **▭** (back to full width) sit in the side panel's tab row, next to the keyboard, so the suggestion bar
   keeps its full width. Set the width (default 25%) and side in settings.
 - **Tab** sits at the left end of the A row, like on a laptop.
 - **?123 → Fn** opens the laptop-keys page: F1–F12, Esc, Ins/Del, Home/End, PgUp/PgDn, PrtSc, Menu,

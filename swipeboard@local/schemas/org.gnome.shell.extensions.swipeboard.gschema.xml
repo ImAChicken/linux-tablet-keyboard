@@ -62,6 +62,11 @@
       <summary>What fills the space beside the one-handed keyboard</summary>
     </key>
 
+    <key name="pinned" type="b">
+      <default>false</default>
+      <summary>Keep the keyboard open until you hide it yourself</summary>
+    </key>
+
     <!-- Behaviour -->
     <key name="auto-show" type="b">
       <default>true</default>

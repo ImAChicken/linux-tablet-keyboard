@@ -40,6 +40,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
         kb.add(behave);
         behave.add(this._switch(s, 'auto-show', 'Pop up automatically', 'When you tap a text field with your finger'));
+        behave.add(this._switch(s, 'pinned', 'Pin the keyboard', 'Stay open until you hide it with ⌄, even when the app says to close (also the pin button on the keyboard)'));
         behave.add(this._switch(s, 'require-tablet-mode', 'Only in tablet mode', 'Don\'t pop up automatically while the keyboard cover is attached'));
         behave.add(this._switch(s, 'resize-windows', 'Push windows up', 'Instead of covering the bottom of the screen'));
         behave.add(this._switch(s, 'auto-capitalize', 'Auto-capitalisation', 'Capital letter at the start of sentences'));
