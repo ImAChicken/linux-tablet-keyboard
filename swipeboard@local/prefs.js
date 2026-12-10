@@ -37,6 +37,15 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
             ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'],
         ]));
 
+        const padGroup = new Adw.PreferencesGroup({
+            title: 'Game controller',
+            description: 'The 🎮 page. Needs ./setup-gamepad.sh once.',
+        });
+        kb.add(padGroup);
+        padGroup.add(this._combo(s, 'pad-layout', 'Layout', [
+            ['standard', 'Xbox (standard)'], ['voxelrpg', 'VoxelRPG (look pad, auto-sprint, labelled)'],
+        ]));
+
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
         kb.add(behave);
         behave.add(this._switch(s, 'auto-show', 'Pop up automatically', 'When you tap a text field with your finger'));

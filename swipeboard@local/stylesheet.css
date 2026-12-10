@@ -3,7 +3,7 @@
 /* ---------- dark (default) ---------- */
 .sb-keyboard { background-color: #1e1f22; }
 
-.sb-key { background-color: #3a3b3f; color: #e8eaed; border-radius: 8px; }
+.sb-key { background-color: #3a3b3f; color: #e8eaed; border-radius: 8px; text-align: center; }
 .sb-key.sb-num { background-color: #2f3034; }
 .sb-key.sb-mod { background-color: #2b2c30; color: #c4c7c5; }
 .sb-key.sb-mod.sb-active { background-color: #4a4b50; color: #8ab4f8; }
@@ -127,3 +127,9 @@
 .sb-theme-light .sb-stick-knob { background-color: rgba(0, 0, 0, 0.25); }
 .sb-theme-light .sb-dpad-bar { background-color: #bdc1c6; }
 .sb-theme-light .sb-key.sb-pad-zone { background-color: transparent; box-shadow: none; }
+.sb-key.sb-pad-look { background-color: rgba(255, 255, 255, 0.03); color: #6f7378; border: 1px dashed rgba(255, 255, 255, 0.14); border-radius: 14px; }
+.sb-key.sb-pad-look.sb-pressed { background-color: rgba(138, 180, 248, 0.08); }
+.sb-stick-knob.sb-sprint { background-color: rgba(253, 214, 99, 0.85); }
+.sb-pad-hint { color: rgba(232, 234, 237, 0.4); }
+.sb-theme-light .sb-key.sb-pad-look { background-color: rgba(0, 0, 0, 0.03); border-color: rgba(0, 0, 0, 0.2); box-shadow: none; }
+.sb-theme-light .sb-pad-hint { color: rgba(32, 33, 36, 0.45); }

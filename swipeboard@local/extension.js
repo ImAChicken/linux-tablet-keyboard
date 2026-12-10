@@ -60,6 +60,7 @@ const SETTINGS = {
     'long-press-ms': ['longPressMs', 'int'],
     'long-press-symbols': ['longPressSymbols', 'boolean'],
     'backspace-swipe': ['backspaceSwipe', 'boolean'],
+    'pad-layout': ['padLayout', 'string'],
     'show-swipe-trail': ['showSwipeTrail', 'boolean'],
     'word-completions': ['wordCompletions', 'boolean'],
     'next-word': ['nextWord', 'boolean'],
@@ -987,6 +988,10 @@ class SwipeBoard {
     // withNav: main page (adds ABC / hide); otherwise it lives in the side panel.
     _buildGamepad(x, y, w, h, withNav) {
         this._ensurePad();
+        if (this.cfg.padLayout === 'voxelrpg') {
+            this._buildVoxelPad(x, y, w, h, withNav);
+            return;
+        }
         const add = withNav
             ? (k, o) => {
                 const key = this._addKey(k, null, o);
@@ -1055,6 +1060,8 @@ class SwipeBoard {
             const bh = Math.min(zh / 3, sh);
             add({type: 'pad-btn', btn: 'L3', text: 'L3', x: cx, y: zy, w: centreW / 2, h: bh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
             add({type: 'pad-btn', btn: 'R3', text: 'R3', x: cx + centreW / 2, y: zy, w: centreW / 2, h: bh, cls: 'sb-mod sb-pad'}, {fontScale: 0.38});
+            add({type: 'padlayout', text: 'Layout: Xbox  ⇄', x: cx, y: zy + bh + 4, w: centreW, h: bh * 0.8,
+                cls: 'sb-tool'}, {fontScale: 0.3});
         }
         if (withNav) {
             const bh = Math.min(zh / 3, sh);
@@ -1074,9 +1081,113 @@ class SwipeBoard {
         });
     }
 
+    // VoxelRPG (src/input/PadLayout.h): labelled buttons where a real pad has
+    // them, a drag-to-look camera pad, auto-sprint, one-press Inventory
+    // (Select+Start) and a hold-able Quick (Start).
+    _buildVoxelPad(x, y, w, h, withNav) {
+        const add = withNav
+            ? (k, o) => {
+                const key = this._addKey(k, null, o);
+                this._zoneKeys.push(key);
+                return key;
+            }
+            : (k, o) => this._addSideKey(k, o);
+        const btn = (b, label, kx, ky, kw, kh, extra = '') =>
+            add({type: 'pad-btn', btn: b, text: label, x: kx, y: ky, w: kw, h: kh, cls: `sb-mod sb-pad ${extra}`},
+                {fontScale: 0.22});
+
+        // top strip: shoulders where a real pad has them, menus in the middle
+        const sh = Math.max(h * 0.22, 40);
+        const qw = w * 0.13;
+        add({type: 'pad-trig', axis: 0x02, text: 'LT\nBlock · Use L', x, y, w: qw, h: sh, cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+        btn('LB', 'LB\nSprint · Dodge', x + qw, y, qw, sh);
+        btn('RB', 'RB\nLight', x + w - 2 * qw, y, qw, sh);
+        add({type: 'pad-trig', axis: 0x05, text: 'RT\nHeavy · Use R', x: x + w - qw, y, w: qw, h: sh, cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+        const mw = Math.min((w - 4 * qw) / 4, sh * 2.6);
+        const mx = x + (w - 4 * mw) / 2;
+        btn('BACK', 'Select\nDraw ⚔', mx, y, mw, sh);
+        add({type: 'pad-combo', btns: ['BACK', 'START'], text: 'Inventory\nSel+Start', x: mx + mw, y, w: mw, h: sh,
+            cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+        btn('START', 'Start (hold)\nQuick', mx + 2 * mw, y, mw, sh);
+        add({type: 'padlayout', text: 'Layout:\nVoxelRPG ⇄', x: mx + 3 * mw, y, w: mw, h: sh, cls: 'sb-tool'}, {fontScale: 0.2});
+
+        // main area: move stick | D-pad | Crouch/Lock | look pad | A B X Y
+        const zy = y + sh + 6;
+        const zh = y + h - zy;
+        const stickW = w * 0.26, dpadW = w * 0.12, midW = w * 0.11, faceW = w * 0.2;
+        const lookW = w - stickW - dpadW - midW - faceW;
+        let cx = x;
+
+        const stick = add({type: 'pad-stick', stick: 'L', autoSprint: true, x: cx, y: zy, w: stickW, h: zh, cls: 'sb-pad-zone'}, {});
+        stick.baseD = Math.min(stickW, zh) * 0.85;
+        stick.knobD = stick.baseD * 0.45;
+        stick.homeX = cx + stickW / 2;
+        stick.homeY = zy + zh / 2;
+        stick.base = this._circle(stick.homeX, stick.homeY, stick.baseD, 'sb-stick-base');
+        stick.knob = this._circle(stick.homeX, stick.homeY, stick.knobD, 'sb-stick-knob');
+        const hint = new St.Label({text: 'push to the edge to sprint', style_class: 'sb-pad-hint',
+            style: `font-size: ${this._cssPx(zh * 0.06)}px;`});
+        hint.set_position(Math.round(cx + 8), Math.round(zy + zh - zh * 0.1));
+        this._deco(hint);
+        cx += stickW;
+
+        const dpad = add({type: 'pad-dpad', x: cx, y: zy, w: dpadW, h: zh, cls: 'sb-pad-zone'}, {});
+        const dc = [cx + dpadW / 2, zy + zh / 2];
+        const arm = Math.min(dpadW, zh) * 0.3;
+        for (const [bx, by, bw, bh] of [[dc[0] - arm * 1.6, dc[1] - arm * 0.5, arm * 3.2, arm],
+            [dc[0] - arm * 0.5, dc[1] - arm * 1.6, arm, arm * 3.2]]) {
+            const a = new St.Widget({style_class: 'sb-dpad-bar', reactive: false, width: Math.round(bw), height: Math.round(bh)});
+            a.set_position(Math.round(bx), Math.round(by));
+            this._deco(a);
+        }
+        dpad.arm = arm;
+        cx += dpadW;
+
+        const problem = this._padProblem();
+        const cellH = zh / (withNav ? 3 : 2);
+        if (problem) {
+            add({type: 'noop', x: cx, y: zy, w: midW, h: cellH * 2, cls: 'sb-message', text: problem},
+                {fontScale: Math.min(0.07, 18 / zh)});
+        } else {
+            btn('L3', 'L3\nCrouch', cx, zy, midW, cellH);
+            btn('R3', 'R3\nLock on', cx, zy + cellH, midW, cellH);
+        }
+        if (withNav) {
+            add({...SPECIAL.ABC, x: cx, y: zy + 2 * cellH, w: midW / 2, h: cellH}, {fontScale: 0.3});
+            add({...SPECIAL.HIDE, x: cx + midW / 2, y: zy + 2 * cellH, w: midW / 2, h: cellH}, {});
+        }
+        cx += midW;
+
+        add({type: 'pad-look', x: cx, y: zy, w: lookW, h: zh, cls: 'sb-pad-look', text: 'drag to look'},
+            {fontScale: Math.min(0.08, 20 / zh), gap: 8});
+        cx += lookW;
+
+        // face buttons: A big at the bottom (jump), X / Y / B around it
+        const b = Math.min(faceW / 2.4, zh / 2.6);
+        const fc = [cx + faceW / 2, zy + zh / 2];
+        const face = (id, label, ox, oy, size) => {
+            const key = add({type: 'pad-btn', btn: id, text: label, x: fc[0] + ox - size / 2, y: fc[1] + oy - size / 2,
+                w: size, h: size, cls: `sb-pad-face sb-pad-${id.toLowerCase()}`}, {fontScale: 0.2, gap: 4});
+            key.actor.style = `border-radius: ${this._cssPx((size - 4) / 2, false)}px;`;
+        };
+        face('Y', 'Y\nslot', 0, -b * 1.05, b);
+        face('X', 'X\nslot · rotate', -b * 1.05, 0, b);
+        face('B', 'B\nslot · cancel', b * 1.05, 0, b);
+        face('A', 'A\nJump', 0, b * 1.1, b * 1.2);
+    }
+
     _padPress(p, x, y) {
         const k = p.key;
         switch (k.type) {
+        case 'pad-combo':
+            this._padSend(k.btns.map(b => [EV_KEY, PAD_BTN[b], 1]));
+            break;
+        case 'pad-look':
+            p.lx = x;
+            p.ly = y;
+            p.lt = GLib.get_monotonic_time();
+            p.look = [0, 0];
+            break;
         case 'pad-btn':
             this._padSend([[EV_KEY, PAD_BTN[k.btn], 1]]);
             break;
@@ -1105,11 +1216,17 @@ class SwipeBoard {
             this._padDpad(p, x, y);
             return;
         }
+        if (k.type === 'pad-look') {
+            this._padLook(p, x, y);
+            return;
+        }
         if (k.type !== 'pad-stick')
             return;
         const r = k.baseD / 2;
         let dx = x - p.cx, dy = y - p.cy;
         const len = Math.hypot(dx, dy);
+        if (k.autoSprint)
+            this._padAutoSprint(p, Math.min(1, len / r));
         if (len > r) {
             dx *= r / len;
             dy *= r / len;
@@ -1122,6 +1239,69 @@ class SwipeBoard {
         p.last = [vx, vy];
         const [ax, ay] = PAD_STICK[k.stick];
         this._padSend([[EV_ABS, ax, vx], [EV_ABS, ay, vy]]);
+    }
+
+    // Drag-to-look: finger speed -> right-stick deflection; recentres when the finger stops.
+    _padLook(p, x, y) {
+        const now = GLib.get_monotonic_time();
+        const dt = Math.max(1, (now - p.lt) / 1000);           // ms
+        const vx = (x - p.lx) / dt, vy = (y - p.ly) / dt;      // stage px per ms
+        p.lx = x;
+        p.ly = y;
+        p.lt = now;
+        const full = Math.max(1, this._rowUnit * 0.02);         // speed for full deflection
+        // start just past the game's 0.18 deadzone, so slow drags still turn
+        const shape = v => {
+            const m = Math.min(1, Math.abs(v) / full);
+            return m < 0.02 ? 0 : Math.sign(v) * (0.2 + 0.8 * m);
+        };
+        // light smoothing so it doesn't jitter between touch events
+        const sx = p.look[0] * 0.4 + shape(vx) * 0.6;
+        const sy = p.look[1] * 0.4 + shape(vy) * 0.6;
+        this._padLookSend(p, sx, sy);
+        if (p.lookTimer)
+            GLib.Source.remove(p.lookTimer);
+        p.lookTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+            p.lookTimer = 0;
+            this._padLookSend(p, 0, 0);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _padLookSend(p, sx, sy) {
+        p.look = [sx, sy];
+        const vx = Math.round(sx * 32767), vy = Math.round(sy * 32767);
+        if (p.lookSent && Math.abs(vx - p.lookSent[0]) + Math.abs(vy - p.lookSent[1]) < 300)
+            return;
+        p.lookSent = [vx, vy];
+        this._padSend([[EV_ABS, PAD_STICK.R[0], vx], [EV_ABS, PAD_STICK.R[1], vy]]);
+    }
+
+    // Holding the move stick at its edge for a moment holds LB (sprint).
+    _padAutoSprint(p, mag) {
+        const now = nowMs();
+        if (mag > 0.92) {
+            if (!p.edgeSince)
+                p.edgeSince = now;
+            if (!p.sprinting && now - p.edgeSince > 300) {
+                p.sprinting = true;
+                this._padSend([[EV_KEY, PAD_BTN.LB, 1]]);
+                p.key.knob?.add_style_class_name('sb-sprint');
+            }
+        } else if (mag < 0.8) {
+            p.edgeSince = 0;
+            this._padStopSprint(p);
+        }
+    }
+
+    _padStopSprint(p) {
+        if (!p.sprinting)
+            return;
+        p.sprinting = false;
+        this._padSend([[EV_KEY, PAD_BTN.LB, 0]]);
+        try {
+            p.key.knob?.remove_style_class_name('sb-sprint');
+        } catch (e) {}
     }
 
     _padDpad(p, x, y) {
@@ -1140,6 +1320,16 @@ class SwipeBoard {
     _padRelease(p) {
         const k = p.key;
         switch (k.type) {
+        case 'pad-combo':
+            this._padSend(k.btns.map(b => [EV_KEY, PAD_BTN[b], 0]));
+            break;
+        case 'pad-look':
+            if (p.lookTimer) {
+                GLib.Source.remove(p.lookTimer);
+                p.lookTimer = 0;
+            }
+            this._padSend([[EV_ABS, PAD_STICK.R[0], 0], [EV_ABS, PAD_STICK.R[1], 0]]);
+            break;
         case 'pad-btn':
             this._padSend([[EV_KEY, PAD_BTN[k.btn], 0]]);
             break;
@@ -1147,6 +1337,7 @@ class SwipeBoard {
             this._padSend([[EV_ABS, k.axis, 0]]);
             break;
         case 'pad-stick': {
+            this._padStopSprint(p);
             const [ax, ay] = PAD_STICK[k.stick];
             this._padSend([[EV_ABS, ax, 0], [EV_ABS, ay, 0]]);
             try {
@@ -1982,6 +2173,9 @@ class SwipeBoard {
             return;
         case 'capslock':
             this._setShift(this._shift === 'lock' ? 'off' : 'lock');
+            return;
+        case 'padlayout':
+            this._settings.set_string('pad-layout', this.cfg.padLayout === 'voxelrpg' ? 'standard' : 'voxelrpg');
             return;
         case 'pin':
             this._settings.set_boolean('pinned', !this.cfg.pinned);

@@ -98,6 +98,13 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   It installs the same kind of rule Steam uses so you can create virtual input devices.
 - Layout: two **floating sticks** that centre wherever your thumb lands, a **D-pad** (slide between
   directions), **A B X Y**, **LB/RB**, **LT/RT**, **Back · Guide · Start**, **L3/R3**. Use as many fingers at once as you like.
+- **Layouts:** tap **Layout ⇄** on the controller page to switch between them, or choose one in settings.
+  - **Xbox:** the standard pad.
+  - **VoxelRPG:** made for VoxelRPG's controls (`src/input/PadLayout.h`). It has a **look pad**: drag to turn the camera,
+    faster drags turn faster, and it recentres when you stop. Push the move stick to its edge and hold for a moment to
+    **sprint** (it holds LB for you). **Inventory** presses Select+Start together, and you can hold **Quick (Start)** with one
+    finger while you tap the D-pad or X/Y/B/A with another. Every button is labelled with the game's meaning
+    (A Jump, RB Light, RT Heavy, LT Block, L3 Crouch, R3 Lock on…), and shoulders and triggers sit where they are on a real pad.
 - The keyboard stays pinned automatically while the controller is up, and goes back to normal when you return with **ABC**.
 
 ## Settings

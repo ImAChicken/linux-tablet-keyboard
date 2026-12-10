@@ -68,6 +68,15 @@
       <summary>Keep the keyboard open until you hide it yourself</summary>
     </key>
 
+    <key name="pad-layout" type="s">
+      <choices>
+        <choice value="standard"/>
+        <choice value="voxelrpg"/>
+      </choices>
+      <default>"standard"</default>
+      <summary>On-screen controller layout</summary>
+    </key>
+
     <!-- Behaviour -->
     <key name="auto-show" type="b">
       <default>true</default>
