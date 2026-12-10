@@ -107,7 +107,7 @@ const SPECIAL = {
     PGDN:     {type: 'keyval', key: 'Page_Down', w: 1, text: 'PgDn', cls: 'sb-mod', small: true},
     PRTSC:    {type: 'keyval', key: 'Print', w: 1, text: 'PrtSc', cls: 'sb-mod', small: true},
     MENU:     {type: 'keyval', key: 'Menu', w: 1, text: 'Menu', cls: 'sb-mod', small: true},
-    CAPS15:   {type: 'keyval', key: 'Caps_Lock', w: 1.5, text: 'Caps', cls: 'sb-mod', small: true},
+    CAPS15:   {type: 'capslock', w: 1.5, text: 'Caps', cls: 'sb-mod', small: true},
     UP:       {type: 'keyval', key: 'Up', w: 1, text: '↑', cls: 'sb-mod'},
     DOWN:     {type: 'keyval', key: 'Down', w: 1, text: '↓', cls: 'sb-mod'},
     LEFT:     {type: 'keyval', key: 'Left', w: 1, text: '←', cls: 'sb-mod'},
@@ -402,10 +402,19 @@ class SwipeBoard {
             focus = Main.inputMethod?.currentFocus ?? null;
         } catch (e) {}
         const full = !this._shown || focus !== this._lastFocus;
+        const prevLayer = this._layer;
         this._refreshContext(full);
         this._lastFocus = focus;
-        if (this._shown && !full)
-            return; // already showing this field; nothing to redraw
+        if (this._shown) {
+            // Already up (e.g. Tab moved to the next field). Don't rebuild the
+            // keys: that would drop fingers still held on Shift / Ctrl etc.
+            if (this._layer !== prevLayer && !this._holdingKeys())
+                this._buildKeys();
+            else
+                this._updateShiftVisuals();
+            this._renderSuggestions();
+            return;
+        }
         this._shown = true;
         this.relayout();
         this.actor.show();
@@ -459,6 +468,8 @@ class SwipeBoard {
             GLib.Source.remove(this._flashTimer);
             this._flashTimer = 0;
         }
+        if (this._modalCheck)
+            GLib.Source.remove(this._modalCheck);
         this._settings.disconnect(this._settingsId);
         this._selection.disconnect(this._selectionId);
         global.display.disconnect(this._focusId);
@@ -1620,10 +1631,13 @@ class SwipeBoard {
         case 'repeat':
         case 'worddel':
         case 'latched':
+        case 'dropped':
             break;
         default:
             this._activate(p.key);
         }
+        if (!this._pointers.size)
+            this._releaseStrayHeld();
     }
 
     _cancel(id) {
@@ -1639,6 +1653,52 @@ class SwipeBoard {
             this._setTrail(null);
         if (p.mode === 'holdmod')
             this._releaseHeld(p, false);
+        if (!this._pointers.size)
+            this._releaseStrayHeld();
+    }
+
+    _holdingKeys() {
+        for (const p of this._pointers.values()) {
+            if (p.mode === 'holdmod')
+                return true;
+        }
+        return false;
+    }
+
+    // Lifting the last finger always releases held modifiers, even if a
+    // release event went missing.
+    _releaseStrayHeld() {
+        if (this._holdingKeys())
+            return;
+        let changed = false;
+        for (const [k, v] of this._mods) {
+            if (v === 'held') {
+                this._mods.delete(k);
+                this._modKey(k, false);
+                changed = true;
+            }
+        }
+        if (changed)
+            this._updateModVisuals();
+    }
+
+    // GNOME's Alt+Tab switcher (and other popups) grab all touch input, so we
+    // never see the finger lift off Alt. If one opened while a modifier was
+    // down, let go of every modifier — the switcher then picks the next window.
+    _checkModalAfterShortcut() {
+        if (this._modalCheck)
+            GLib.Source.remove(this._modalCheck);
+        this._modalCheck = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            this._modalCheck = 0;
+            if (Main.modalCount > 0 && this._mods.size) {
+                for (const p of this._pointers.values()) {
+                    if (p.mode === 'holdmod')
+                        p.mode = 'dropped';
+                }
+                this._releaseAllMods();
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _releaseHeld(p, allowTap = true) {
@@ -1759,6 +1819,9 @@ class SwipeBoard {
                 this._lastSwipe = null;
                 this._clearSuggestions();
             }
+            return;
+        case 'capslock':
+            this._setShift(this._shift === 'lock' ? 'off' : 'lock');
             return;
         case 'pin':
             this._settings.set_boolean('pinned', !this.cfg.pinned);
@@ -1952,6 +2015,7 @@ class SwipeBoard {
             this._updateGifQueryBar();
             return;
         }
+        this._releaseOnceMods();
         if (this._hasImFocus()) {
             Main.inputMethod.commit(text);
         } else {
@@ -1971,6 +2035,7 @@ class SwipeBoard {
             this._updateGifQueryBar();
             return;
         }
+        this._releaseOnceMods();
         for (let i = 0; i < n; i++)
             this._sendKeyval(Clutter.KEY_BackSpace);
         for (const ch of text)
@@ -1989,6 +2054,8 @@ class SwipeBoard {
         if (!this._vdev)
             return;
         this._keyCount = (this._keyCount ?? 0) + 1;
+        if (this._mods.size)
+            this._checkModalAfterShortcut();
         this._vdev.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
         this._vdev.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
         if (this._mods.size)
