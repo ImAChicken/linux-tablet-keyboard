@@ -34,7 +34,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
         oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
         oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
-            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'], ['gamepad', 'Game controller'],
+            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'],
         ]));
 
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
@@ -47,6 +47,8 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         behave.add(this._switch(s, 'double-space-period', 'Double-space full stop', 'Tap space twice to type ". "'));
         behave.add(this._switch(s, 'long-press-symbols', 'Hold keys for symbols',
             'Gboard layout: hold a for @, s for #, m for / … (shown in each key\'s corner)'));
+        behave.add(this._switch(s, 'backspace-swipe', 'Slide backspace to delete words',
+            'Slide left from ⌫ to choose how many words; they go when you let go, slide back to cancel'));
         const lp = new Adw.SpinRow({
             title: 'Long-press delay',
             subtitle: 'Milliseconds before accents appear',

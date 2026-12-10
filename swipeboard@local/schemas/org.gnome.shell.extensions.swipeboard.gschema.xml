@@ -97,6 +97,10 @@
       <default>true</default>
       <summary>Hold letter keys for symbols (Gboard layout), shown in each key's corner</summary>
     </key>
+    <key name="backspace-swipe" type="b">
+      <default>true</default>
+      <summary>Slide left from backspace to delete whole words (deleted when you let go)</summary>
+    </key>
     <key name="long-press-ms" type="i">
       <default>380</default>
       <range min="200" max="1000"/>

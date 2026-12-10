@@ -59,6 +59,7 @@ const SETTINGS = {
     'key-preview': ['keyPreview', 'boolean'],
     'long-press-ms': ['longPressMs', 'int'],
     'long-press-symbols': ['longPressSymbols', 'boolean'],
+    'backspace-swipe': ['backspaceSwipe', 'boolean'],
     'show-swipe-trail': ['showSwipeTrail', 'boolean'],
     'word-completions': ['wordCompletions', 'boolean'],
     'next-word': ['nextWord', 'boolean'],
@@ -534,7 +535,8 @@ class SwipeBoard {
         this._side = null;
         this._kbX = 0;
         this._kbW = mon.width;
-        if (this.cfg.oneHanded) {
+        // The controller always uses the whole width (the keyboard is hidden).
+        if (this.cfg.oneHanded && this._layer !== 'gamepad') {
             // Same physical size in landscape and portrait, so it fits your thumb either way.
             h = Math.round(shortSide * this.cfg.heightLandscape);
             const kbW = Math.round(Math.min(mon.width * 0.9, longSide * this.cfg.oneHandWidth));
@@ -692,7 +694,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard', 'gamepad'].includes(p) ? p : 'emoji';
+        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -1695,21 +1697,25 @@ class SwipeBoard {
             return;
         }
 
-        // Slide left on backspace to delete whole words.
+        // Slide left on backspace to pick how many words to delete (like Gboard).
+        // Nothing is deleted until the finger lifts; slide back to cancel.
         if (p.key.type === 'bksp' && this._target === 'app') {
-            const step = this._unit * 0.6;
-            if ((p.mode === 'tap' || p.mode === 'repeat') && dx < -step * 0.6) {
+            if (!this.cfg.backspaceSwipe)
+                return;
+            const start = this._unit * 1.0;
+            const step = this._unit * 0.7;
+            if ((p.mode === 'tap' || p.mode === 'repeat') && dx < -start) {
                 this._clearTimer(p);
                 p.mode = 'worddel';
-                p.delBase = p.startX - step * 0.6;
-                this._history = '';
-                this._lastSwipe = null;
-                this._clearSuggestions();
+                p.words = -1;
             }
             if (p.mode === 'worddel') {
-                while (x < p.delBase) {
-                    this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_BackSpace);
-                    p.delBase -= step;
+                const n = dx < -start ? 1 + Math.floor((-dx - start) / step) : 0;
+                if (n !== p.words) {
+                    p.words = n;
+                    this._showMessage(n
+                        ? `⌫  Delete ${n} word${n > 1 ? 's' : ''}  ·  slide back to cancel`
+                        : 'Cancelled — let go to keep your text');
                 }
             }
             return;
@@ -1765,9 +1771,17 @@ class SwipeBoard {
         case 'holdmod':
             this._releaseHeld(p);
             break;
+        case 'worddel':
+            for (let i = 0; i < (p.words ?? 0); i++)
+                this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_BackSpace);
+            if (p.words > 0) {
+                this._history = '';
+                this._lastSwipe = null;
+            }
+            this._hideMessage();
+            break;
         case 'cursor':
         case 'repeat':
-        case 'worddel':
         case 'latched':
         case 'dropped':
             break;
@@ -1793,6 +1807,8 @@ class SwipeBoard {
             this._releaseHeld(p, false);
         if (p.mode === 'gpad')
             this._padRelease(p);
+        if (p.mode === 'worddel')
+            this._hideMessage();
         if (!this._pointers.size)
             this._releaseStrayHeld();
     }
@@ -1942,6 +1958,11 @@ class SwipeBoard {
             this._openPrefs?.();
             return;
         case 'sidetab':
+            if (key.panel === 'gamepad') {
+                this._layer = 'gamepad';
+                this.relayout();
+                return;
+            }
             this._settings.set_string('one-handed-panel', key.panel);
             return;
         case 'clip':
@@ -2050,10 +2071,16 @@ class SwipeBoard {
             this._lastShiftTap = now;
             break;
         }
-        case 'layer':
+        case 'layer': {
+            // entering / leaving the controller changes the keyboard's shape
+            const reshape = key.to === 'gamepad' || this._layer === 'gamepad';
             this._layer = key.to;
-            this._buildKeys();
+            if (reshape)
+                this.relayout();
+            else
+                this._buildKeys();
             break;
+        }
         case 'hide':
             this.hide();
             break;
@@ -2483,6 +2510,21 @@ class SwipeBoard {
             return; // leave a status message up until it times out
         this._sugg = {kind: null, slotWords: ['', '', '']};
         this._renderSuggestions();
+    }
+
+    // A message in the suggestion bar that stays until _hideMessage().
+    _showMessage(text) {
+        if (this._flashTimer) {
+            GLib.Source.remove(this._flashTimer);
+            this._flashTimer = 0;
+        }
+        this._sugg = {kind: 'message', slotWords: ['', text, '']};
+        this._renderSuggestions();
+    }
+
+    _hideMessage() {
+        if (this._sugg.kind === 'message' && !this._flashTimer)
+            this._clearSuggestions();
     }
 
     _flash(text) {

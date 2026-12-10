@@ -52,7 +52,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   and q–p give % ^ ~ | [ ] < > { }, or the digits 1–0 when the number row is off.
   Hold and let go to type the symbol, or slide sideways to accents. You can turn this off in settings.
 - **Slide along the space bar** to move the cursor. **Double-tap space** for ". ".
-- **Hold backspace** to delete. After about a second it speeds up to whole words. **Slide left from backspace** also deletes whole words.
+- **Hold backspace** to delete. After about a second it speeds up to whole words. **Slide left from backspace** to choose how many
+  words to delete: the bar shows "Delete 3 words", they go when you let go, and sliding back cancels. You can turn this off in settings.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
 - **⚙** (top left) opens the settings.
 - **📌 Pin** (next to ⚙) keeps the keyboard open even when the app says to close it, for example while
@@ -91,7 +92,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 
 **Game controller 🎮**
 - A virtual **Xbox 360 controller**. Games, Steam and Proton see it as a real wired Xbox pad.
-  Open it from the emoji page's bottom row (**🎮**) or the side panel's 🎮 tab in one-handed mode.
+  Open it from the emoji page's bottom row (**🎮**) or the side panel's 🎮 tab in one-handed mode. The keyboard hides while
+  the controller is up, so it uses the full width. **ABC** brings the keyboard back.
 - One-time setup, which asks for your password: `./setup-gamepad.sh`, then log out and back in.
   It installs the same kind of rule Steam uses so you can create virtual input devices.
 - Layout: two **floating sticks** that centre wherever your thumb lands, a **D-pad** (slide between
