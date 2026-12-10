@@ -1,0 +1,7 @@
+{
+  "uuid": "swipeboard@local",
+  "name": "SwipeBoard",
+  "description": "A Gboard-style on-screen keyboard for touchscreens. Replaces GNOME's built-in keyboard when you type with touch.",
+  "shell-version": ["46"],
+  "version": 1
+}

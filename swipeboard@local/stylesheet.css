@@ -1,0 +1,79 @@
+/* SwipeBoard — dark, Gboard-like theme */
+
+.sb-keyboard {
+  background-color: #1e1f22;
+}
+
+.sb-key {
+  background-color: #3a3b3f;
+  color: #e8eaed;
+  border-radius: 8px;
+}
+
+.sb-key.sb-num {
+  background-color: #2f3034;
+}
+
+.sb-key.sb-mod {
+  background-color: #2b2c30;
+  color: #c4c7c5;
+}
+
+.sb-key.sb-enter {
+  background-color: #8ab4f8;
+  color: #1e1f22;
+}
+
+.sb-key.sb-pressed {
+  background-color: #5f6368;
+}
+
+.sb-key.sb-enter.sb-pressed {
+  background-color: #aecbfa;
+}
+
+.sb-key.sb-shift-once {
+  color: #8ab4f8;
+}
+
+.sb-key.sb-shift-lock {
+  background-color: #8ab4f8;
+  color: #1e1f22;
+}
+
+.sb-key-icon {
+  color: inherit;
+}
+
+/* Long-press accent popup */
+.sb-popup {
+  background-color: #2b2c30;
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+.sb-popup-key {
+  color: #e8eaed;
+  border-radius: 6px;
+}
+
+.sb-popup-key.sb-selected {
+  background-color: #8ab4f8;
+  color: #1e1f22;
+}
+
+/* Suggestion bar */
+.sb-sugg {
+  color: #c4c7c5;
+  border-radius: 8px;
+}
+
+.sb-sugg-best {
+  color: #e8eaed;
+  font-weight: bold;
+}
+
+.sb-sugg.sb-pressed {
+  background-color: #3a3b3f;
+}

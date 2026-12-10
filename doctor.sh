@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Checks every part of SwipeBoard and prints what's wrong. Paste the output to Claude.
+cd "$(dirname "$0")"
+UUID="swipeboard@local"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/swipeboard"
+PY="$DATA/venv/bin/python3"
+MODEL="$DATA/models/honorable_sturgeon_fp32.pte"
+EXT="$HOME/.local/share/gnome-shell/extensions/$UUID"
+
+ok()   { echo "  [ok]   $*"; }
+bad()  { echo "  [FAIL] $*"; }
+
+echo "== System"
+echo "  $(gnome-shell --version 2>/dev/null), session: ${XDG_SESSION_TYPE:-?}, repo: $(git rev-parse --short HEAD 2>/dev/null || echo 'not a git checkout')"
+
+echo "== Extension"
+[ -d "$EXT" ] && ok "installed at $EXT" || bad "not installed — run ./install.sh"
+state="$(gnome-extensions info "$UUID" 2>/dev/null | grep -i state | xargs)"
+[ -n "$state" ] && echo "  $state" || bad "GNOME doesn't see it yet — log out and back in"
+if [ -d "$EXT" ] && ! diff -rq swipeboard@local "$EXT" >/dev/null 2>&1; then
+  bad "installed copy differs from this folder — run ./install.sh"
+fi
+
+echo "== Swipe engine"
+python3 -c 'import ensurepip' 2>/dev/null && ok "python3-venv available" \
+  || bad "python3-venv missing — run: sudo apt install python3-venv"
+[ -x "$PY" ] && ok "Python environment at $DATA/venv" || bad "no Python environment — run ./setup-swipe.sh"
+if [ -x "$PY" ]; then
+  "$PY" -I -c 'import os; os.environ["EXECUTORCH_PYBINDINGS_TENSOR_OUTPUT"]="executorch"
+from executorch.runtime import Runtime; import numpy, wordfreq' 2>/tmp/sb-doctor.err \
+    && ok "packages import fine" || { bad "package import failed:"; tail -3 /tmp/sb-doctor.err | sed 's/^/         /'; }
+fi
+[ -s "$MODEL" ] && ok "model present ($(du -h "$MODEL" | cut -f1))" || bad "model missing at $MODEL — run ./setup-swipe.sh"
+if [ -x "$PY" ] && [ -s "$MODEL" ]; then
+  echo "  self-test:"
+  timeout 60 "$PY" -I swipeboard@local/helper/swipeboard_helper.py --selftest 2>&1 | sed 's/^/    /'
+fi
+if pgrep -f swipeboard_helper.py >/dev/null; then ok "helper is running"; else bad "helper not running (normal until you log in again after setup)"; fi
+
+echo "== Recent log lines"
+journalctl --user -b -o cat --no-pager 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'
+journalctl -b -o cat --no-pager /usr/bin/gnome-shell 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'
