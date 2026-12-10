@@ -9,6 +9,7 @@ DEST="$HOME/.local/share/gnome-shell/extensions/$UUID"
 mkdir -p "$(dirname "$DEST")"
 rm -rf "$DEST"
 cp -r "$SRC" "$DEST"
+glib-compile-schemas "$DEST/schemas"
 echo "Copied to $DEST"
 
 # GNOME's own keyboard is forced on if this accessibility setting is set.

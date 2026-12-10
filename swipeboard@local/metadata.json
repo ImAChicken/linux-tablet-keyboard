@@ -1,7 +1,10 @@
 {
   "uuid": "swipeboard@local",
   "name": "SwipeBoard",
-  "description": "A Gboard-style on-screen keyboard for touchscreens. Replaces GNOME's built-in keyboard when you type with touch.",
-  "shell-version": ["46"],
-  "version": 1
+  "description": "A Gboard-style on-screen keyboard for touchscreens: swipe typing, suggestions, emoji, emoticons and GIFs.",
+  "shell-version": [
+    "46"
+  ],
+  "version": 3,
+  "settings-schema": "org.gnome.shell.extensions.swipeboard"
 }

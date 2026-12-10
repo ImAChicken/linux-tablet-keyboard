@@ -11,7 +11,7 @@ new="$(git rev-parse HEAD)"
 ./install.sh
 
 # Rerun swipe setup if it changed or was never completed.
-if ! git diff --quiet "$old" "$new" -- setup-swipe.sh swipeboard@local/helper \
+if ! git diff --quiet "$old" "$new" -- setup-swipe.sh \
    || [ ! -x "${XDG_DATA_HOME:-$HOME/.local/share}/swipeboard/venv/bin/python3" ]; then
   ./setup-swipe.sh
 fi

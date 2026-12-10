@@ -1,10 +1,9 @@
 // SwipeBoard — a Gboard-style on-screen keyboard for GNOME Shell 46 (Wayland).
 //
-// Tap typing, Gboard-like layout, long-press accents, shift / caps lock,
-// symbol pages, backspace repeat, space-bar cursor slide, double-space
-// period, auto-capitalisation, auto-show on touch, plus (week 2) swipe
-// typing through a helper process running FUTO Swipe, a suggestion bar
-// and word completions.
+// Tap and swipe typing, context-aware suggestions and next-word
+// predictions, emoji / emoticon / GIF pages, and a settings window.
+// Swipe decoding, suggestions and GIF search run in a helper process
+// (helper/swipeboard_helper.py, see engine.js).
 
 import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
@@ -17,17 +16,12 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+import {SwipeEngine} from './engine.js';
+
 // ---------------------------------------------------------------------------
-// Settings (edit these, then log out and back in)
+// Fixed tuning (user-facing options live in the settings window)
 // ---------------------------------------------------------------------------
-const CONFIG = {
-    heightFraction: 0.34,          // keyboard height as a share of screen height (landscape)
-    portraitHeightFraction: 0.28,  // same, portrait
-    autoShow: true,                // pop up when you tap a text field with your finger
-    requireTabletMode: false,      // only auto-show when GNOME thinks you're in tablet mode
-    resizeWindows: true,           // push windows up instead of covering them (like Gboard)
-    autoCapitalize: true,
-    longPressMs: 380,
+const TUNING = {
     repeatDelayMs: 400,
     repeatIntervalMs: 55,
     doubleSpaceMs: 450,
@@ -35,35 +29,61 @@ const CONFIG = {
     swipeMinTravel: 1.0,           // in key widths; less than this counts as a tap
     padding: 5,                    // px around the key grid
     gap: 6,                        // px between keys
-    suggestionRowWeight: 0.7,      // height of the suggestion bar relative to a key row
-    showSwipeTrail: true,
-    wordCompletions: true,         // suggest words while you tap
+    suggestionRowWeight: 0.7,      // top bar height relative to a key row
+    maxRecent: 40,
 };
 
-const HELPER_PYTHON = GLib.build_filenamev(
-    [GLib.get_user_data_dir(), 'swipeboard', 'venv', 'bin', 'python3']);
+// Settings key -> config property
+const SETTINGS = {
+    'height-landscape': ['heightLandscape', 'double'],
+    'height-portrait': ['heightPortrait', 'double'],
+    'number-row': ['numberRow', 'boolean'],
+    'theme': ['theme', 'string'],
+    'auto-show': ['autoShow', 'boolean'],
+    'require-tablet-mode': ['requireTabletMode', 'boolean'],
+    'resize-windows': ['resizeWindows', 'boolean'],
+    'auto-capitalize': ['autoCapitalize', 'boolean'],
+    'double-space-period': ['doubleSpacePeriod', 'boolean'],
+    'key-preview': ['keyPreview', 'boolean'],
+    'long-press-ms': ['longPressMs', 'int'],
+    'show-swipe-trail': ['showSwipeTrail', 'boolean'],
+    'word-completions': ['wordCompletions', 'boolean'],
+    'next-word': ['nextWord', 'boolean'],
+    'learn-words': ['learnWords', 'boolean'],
+    'custom-emoticons': ['customEmoticons', 'strv'],
+    'klipy-api-key': ['klipyKey', 'string'],
+    'gif-insert-mode': ['gifInsertMode', 'string'],
+    'gif-content-filter': ['gifFilter', 'string'],
+};
 
 // ---------------------------------------------------------------------------
 // Layouts
 // ---------------------------------------------------------------------------
 const SPECIAL = {
-    SHIFT:    {type: 'shift', w: 1.5, label: '⇧', cls: 'sb-mod'},
-    BKSP:     {type: 'bksp',  w: 1.5, label: '⌫', cls: 'sb-mod'},
-    SYM:      {type: 'layer', to: 'sym1',    w: 1.5, label: '?123', cls: 'sb-mod', small: true},
-    SYM_BACK: {type: 'layer', to: 'sym1',    w: 1.5, label: '?123', cls: 'sb-mod', small: true},
-    MORE:     {type: 'layer', to: 'sym2',    w: 1.5, label: '=\\<', cls: 'sb-mod', small: true},
-    ABC:      {type: 'layer', to: 'letters', w: 1.5, label: 'ABC',  cls: 'sb-mod', small: true},
+    SHIFT:    {type: 'shift', w: 1.5, text: '⇧', cls: 'sb-mod'},
+    BKSP:     {type: 'bksp',  w: 1.5, text: '⌫', cls: 'sb-mod'},
+    BKSP2:    {type: 'bksp',  w: 2,   text: '⌫', cls: 'sb-mod'},
+    SYM:      {type: 'layer', to: 'sym1',    w: 1.5, text: '?123', cls: 'sb-mod', small: true},
+    SYM_BACK: {type: 'layer', to: 'sym1',    w: 1.5, text: '?123', cls: 'sb-mod', small: true},
+    MORE:     {type: 'layer', to: 'sym2',    w: 1.5, text: '=\\<', cls: 'sb-mod', small: true},
+    ABC:      {type: 'layer', to: 'letters', w: 1.5, text: 'ABC',  cls: 'sb-mod', small: true},
+    EMOJI:    {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
+    P_EMOJI:  {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
+    P_EMOTE:  {type: 'layer', to: 'emoticon', w: 1, text: ':3', cls: 'sb-mod', small: true},
+    P_GIF:    {type: 'layer', to: 'gif',      w: 1, text: 'GIF', cls: 'sb-mod', small: true},
     HIDE:     {type: 'hide',  w: 1,   icon: 'go-down-symbolic', cls: 'sb-mod'},
-    SPACE:    {type: 'space', w: 4,   label: '', cls: ''},
-    ENTER:    {type: 'enter', w: 1.5, label: '⏎', cls: 'sb-enter'},
+    SPACE:    {type: 'space', w: 3,   text: '', cls: ''},
+    SPACE_P:  {type: 'space', w: 2.5, text: '', cls: ''},
+    ENTER:    {type: 'enter', w: 1.5, text: '⏎', cls: 'sb-enter'},
 };
 
-const BOTTOM_LETTERS = ['SYM', 'HIDE', ',', 'SPACE', '.', 'ENTER'];
-const BOTTOM_SYMBOLS = ['ABC', 'HIDE', ',', 'SPACE', '.', 'ENTER'];
+const BOTTOM_LETTERS = ['SYM', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
+const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
+const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_GIF', 'SPACE_P', 'HIDE', 'BKSP2'];
 
 const LAYERS = {
     letters: [
-        {keys: [...'1234567890'], weight: 0.8, cls: 'sb-num'},
+        {keys: [...'1234567890'], weight: 0.8, cls: 'sb-num', numberRow: true},
         {keys: [...'qwertyuiop']},
         {keys: [...'asdfghjkl'], indent: 0.5},
         {keys: ['SHIFT', ...'zxcvbnm', 'BKSP']},
@@ -84,6 +104,7 @@ const LAYERS = {
         {keys: BOTTOM_SYMBOLS},
     ],
 };
+const PANEL_LAYERS = ['emoji', 'emoticon', 'gif'];
 
 const LONG_PRESS = {
     a: [...'àáâäæãåā'],
@@ -103,6 +124,10 @@ const LONG_PRESS = {
     '?': [...'¿'],
     '!': [...'¡'],
 };
+const TOP_ROW_DIGITS = {q: '1', w: '2', e: '3', r: '4', t: '5', y: '6', u: '7', i: '8', o: '9', p: '0'};
+
+const SKIN_TONES = ['\u{1F3FB}', '\u{1F3FC}', '\u{1F3FD}', '\u{1F3FE}', '\u{1F3FF}'];
+const GIF_CHIPS = ['Trending', 'lol', 'yes', 'no', 'sad', 'love', 'wow'];
 
 const isLetter = ch => ch.toLowerCase() !== ch.toUpperCase();
 const nowMs = () => GLib.get_monotonic_time() / 1000;
@@ -127,158 +152,41 @@ function matchCase(word, typed) {
     return word;
 }
 
-// ---------------------------------------------------------------------------
-// Swipe engine: a Python helper process speaking JSON lines
-// ---------------------------------------------------------------------------
-class SwipeEngine {
-    constructor(scriptPath) {
-        this._script = scriptPath;
-        this._proc = null;
-        this._nextId = 1;
-        this._pending = new Map();
-        this._lastSpawn = 0;
-        this.ready = false;
-        this.hasModel = false;
-        this.status = 'starting';
-        this._encoder = new TextEncoder();
-        this._start();
-    }
+function skinVariants(emoji) {
+    const cps = [...emoji];
+    let rest = cps.slice(1);
+    if (rest[0] === '️')
+        rest = rest.slice(1);
+    return [emoji, ...SKIN_TONES.map(t => cps[0] + t + rest.join(''))];
+}
 
-    statusText() {
-        switch (this.status) {
-        case 'not-installed':
-            return 'Swipe not set up — run ./doctor.sh';
-        case 'starting':
-            return 'Swipe engine starting…';
-        case 'crashed':
-            return 'Swipe engine stopped — run ./doctor.sh';
-        default:
-            return this.hasModel ? '' : 'Swipe model missing — run setup-swipe.sh';
-        }
+function loadJson(path) {
+    try {
+        const [, bytes] = Gio.File.new_for_path(path).load_contents(null);
+        return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (e) {
+        console.error(`[SwipeBoard] could not load ${path}: ${e.message}`);
+        return [];
     }
+}
 
-    _start() {
-        this._lastSpawn = nowMs();
-        if (!GLib.file_test(HELPER_PYTHON, GLib.FileTest.IS_EXECUTABLE)) {
-            this.status = 'not-installed';
-            console.log(`[SwipeBoard] ${HELPER_PYTHON} not found; swipe disabled`);
-            return;
-        }
-        try {
-            this._proc = Gio.Subprocess.new(
-                [HELPER_PYTHON, '-I', this._script],
-                Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE);
-        } catch (e) {
-            this.status = 'crashed';
-            console.error(`[SwipeBoard] could not start helper: ${e.message}`);
-            return;
-        }
-        this.status = 'starting';
-        this._stdin = this._proc.get_stdin_pipe();
-        this._stdout = new Gio.DataInputStream({
-            base_stream: this._proc.get_stdout_pipe(),
-            close_base_stream: true,
-        });
-        this._cancellable = new Gio.Cancellable();
-        this._readLoop();
-
-        const proc = this._proc;
-        proc.wait_async(null, () => {
-            if (this._proc !== proc)
-                return;
-            console.warn('[SwipeBoard] helper exited');
-            this._proc = null;
-            this.ready = false;
-            this.status = 'crashed';
-            this._pending.clear();
-        });
-    }
-
-    _readLoop() {
-        const stream = this._stdout;
-        const cancellable = this._cancellable;
-        stream.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
-            let line;
-            try {
-                [line] = s.read_line_finish_utf8(res);
-            } catch (e) {
-                if (!cancellable.is_cancelled())
-                    console.warn(`[SwipeBoard] helper read failed: ${e.message}`);
-                return;
-            }
-            if (line === null)
-                return; // EOF
-            this._handle(line);
-            if (this._stdout === stream)
-                this._readLoop();
-        });
-    }
-
-    _handle(line) {
-        let msg;
-        try {
-            msg = JSON.parse(line);
-        } catch (e) {
-            return;
-        }
-        if (msg.type === 'ready') {
-            this.ready = true;
-            this.hasModel = !!msg.model;
-            this.status = 'ready';
-            return;
-        }
-        const cb = this._pending.get(msg.id);
-        if (cb) {
-            this._pending.delete(msg.id);
-            cb(msg);
-        }
-    }
-
-    request(msg, callback) {
-        if (!this._proc && nowMs() - this._lastSpawn > 10000)
-            this._start();
-        if (!this._proc || !this.ready)
-            return false;
-        const id = this._nextId++;
-        msg.id = id;
-        this._pending.set(id, callback);
-        if (this._pending.size > 50)
-            this._pending.delete(this._pending.keys().next().value);
-        try {
-            this._stdin.write_all(this._encoder.encode(`${JSON.stringify(msg)}\n`), null);
-        } catch (e) {
-            this._pending.delete(id);
-            console.warn(`[SwipeBoard] helper write failed: ${e.message}`);
-            return false;
-        }
-        return true;
-    }
-
-    destroy() {
-        this._cancellable?.cancel();
-        const proc = this._proc;
-        this._proc = null;
-        this._stdout = null;
-        try {
-            proc?.force_exit();
-        } catch (e) {}
-        this._pending.clear();
-    }
+function cssUrl(path) {
+    return `url("file://${path.replace(/"/g, '%22')}")`;
 }
 
 // ---------------------------------------------------------------------------
 // The keyboard
 // ---------------------------------------------------------------------------
 class SwipeBoard {
-    constructor(engine) {
+    constructor(engine, settings, extPath) {
         this._engine = engine;
-        this._sugg = {kind: null, slotWords: ['', '', '']};
-        this._suggKeys = [];
-        this._lastSwipe = null;
-        this._swipeSeq = 0;
-        this._flashTimer = 0;
-        this._trail = null;
-        this._trailPoints = null;
+        this._settings = settings;
+        this.cfg = {};
+        this._loadConfig();
+        this._settingsId = settings.connect('changed', (_s, key) => this._onSettingChanged(key));
+
+        this._emoji = loadJson(GLib.build_filenamev([extPath, 'data', 'emoji.json']));
+        this._emoticons = loadJson(GLib.build_filenamev([extPath, 'data', 'emoticons.json']));
 
         this.actor = new St.Widget({
             style_class: 'sb-keyboard',
@@ -290,16 +198,32 @@ class SwipeBoard {
         this.actor.connect('button-press-event', (_a, ev) => this._onPointer(ev, 'press'));
         this.actor.connect('motion-event', (_a, ev) => this._onPointer(ev, 'move'));
         this.actor.connect('button-release-event', (_a, ev) => this._onPointer(ev, 'release'));
+        this._applyTheme();
 
         const seat = Clutter.get_default_backend().get_default_seat();
         this._vdev = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
 
         this._layer = 'letters';
+        this._target = 'app';          // 'app' or 'gifquery' (typing into the GIF search box)
         this._shift = 'off';           // off | once | lock
         this._lastShiftTap = 0;
         this._lastSpace = 0;
-        this._history = '';            // last few characters we typed (for auto-cap etc.)
-        this._autoCap = CONFIG.autoCapitalize;
+        this._history = '';            // what we typed since the field got focus
+        this._autoCap = true;
+        this._sensitive = false;
+
+        this._sugg = {kind: null, slotWords: ['', '', '']};
+        this._suggKeys = [];
+        this._lastSwipe = null;
+        this._swipeSeq = 0;
+        this._flashTimer = 0;
+        this._trail = null;
+        this._trailPoints = null;
+
+        this._emojiView = {cat: -1, page: 0};       // -1 = recents
+        this._emoteView = {cat: -1, page: 0};       // -1 = my emoticons
+        this._gif = {query: '', items: [], apiPage: 0, hasNext: false, loading: false, error: '', page: 0, seq: 0};
+        this._gifQueryText = '';
 
         this._keys = [];
         this._rows = [];
@@ -312,6 +236,51 @@ class SwipeBoard {
         return this._shown;
     }
 
+    // ----- settings --------------------------------------------------------
+
+    _loadConfig() {
+        for (const [key, [prop, kind]] of Object.entries(SETTINGS)) {
+            switch (kind) {
+            case 'double':
+                this.cfg[prop] = this._settings.get_double(key);
+                break;
+            case 'boolean':
+                this.cfg[prop] = this._settings.get_boolean(key);
+                break;
+            case 'int':
+                this.cfg[prop] = this._settings.get_int(key);
+                break;
+            case 'strv':
+                this.cfg[prop] = this._settings.get_strv(key);
+                break;
+            default:
+                this.cfg[prop] = this._settings.get_string(key);
+            }
+        }
+    }
+
+    _onSettingChanged(key) {
+        if (key === 'forget-request') {
+            this._engine?.send({type: 'forget'});
+            return;
+        }
+        if (key === 'recent-emoji' || key === 'klipy-customer-id')
+            return;
+        this._loadConfig();
+        if (key === 'theme')
+            this._applyTheme();
+        if (key === 'klipy-api-key' || key === 'gif-content-filter')
+            this._gif = {...this._gif, items: [], apiPage: 0, error: ''};
+        if (this._shown)
+            this.relayout();
+    }
+
+    _applyTheme() {
+        for (const t of ['dark', 'light', 'black'])
+            this.actor.remove_style_class_name(`sb-theme-${t}`);
+        this.actor.add_style_class_name(`sb-theme-${this.cfg.theme || 'dark'}`);
+    }
+
     // ----- show / hide -----------------------------------------------------
 
     show() {
@@ -320,7 +289,7 @@ class SwipeBoard {
             this._shown = true;
             const lm = Main.layoutManager;
             const add = (lm.addTopChrome ?? lm.addChrome).bind(lm);
-            add(this.actor, {affectsStruts: CONFIG.resizeWindows, affectsInputRegion: true});
+            add(this.actor, {affectsStruts: this.cfg.resizeWindows, affectsInputRegion: true});
             this._inChrome = true;
         }
         this.relayout();
@@ -334,6 +303,7 @@ class SwipeBoard {
         this._cancelAll();
         this._clearSuggestions();
         this._lastSwipe = null;
+        this._target = 'app';
         this.actor.hide();
         if (this._inChrome) {
             Main.layoutManager.removeChrome(this.actor);
@@ -354,6 +324,7 @@ class SwipeBoard {
             GLib.Source.remove(this._flashTimer);
             this._flashTimer = 0;
         }
+        this._settings.disconnect(this._settingsId);
         this._vdev = null;
         this.actor.destroy();
         this.actor = null;
@@ -364,17 +335,23 @@ class SwipeBoard {
     _refreshContext() {
         const im = Main.inputMethod;
         const P = Clutter.InputContentPurpose ?? {};
-        let purpose;
+        const H = Clutter.InputContentHintFlags ?? {};
+        let purpose, hints = 0;
         try {
             purpose = im?._purpose;
+            hints = im?._hints ?? 0;
         } catch (e) {}
 
         const noCapPurposes = [P.DIGITS, P.NUMBER, P.PHONE, P.URL, P.EMAIL,
             P.PASSWORD, P.PIN, P.TERMINAL].filter(v => v !== undefined);
         const numericPurposes = [P.DIGITS, P.NUMBER, P.PHONE].filter(v => v !== undefined);
+        const secretPurposes = [P.PASSWORD, P.PIN].filter(v => v !== undefined);
+        const secretHints = (H.SENSITIVE_DATA ?? 0) | (H.HIDDEN_TEXT ?? 0);
 
-        this._autoCap = CONFIG.autoCapitalize && !noCapPurposes.includes(purpose);
-        this._layer = numericPurposes.includes(purpose) ? 'sym1' : 'letters';
+        this._sensitive = secretPurposes.includes(purpose) || !!(hints & secretHints);
+        this._autoCap = this.cfg.autoCapitalize && !noCapPurposes.includes(purpose);
+        if (this._target === 'app' && !PANEL_LAYERS.includes(this._layer))
+            this._layer = numericPurposes.includes(purpose) ? 'sym1' : 'letters';
         this._history = '';
         this._lastSpace = 0;
         this._lastSwipe = null;
@@ -395,8 +372,7 @@ class SwipeBoard {
         if (!mon || !this.actor)
             return;
         const landscape = mon.width >= mon.height;
-        const h = Math.round(mon.height *
-            (landscape ? CONFIG.heightFraction : CONFIG.portraitHeightFraction));
+        const h = Math.round(mon.height * (landscape ? this.cfg.heightLandscape : this.cfg.heightPortrait));
         this.actor.set_position(mon.x, mon.y + mon.height - h);
         this.actor.set_size(mon.width, h);
         this._width = mon.width;
@@ -404,71 +380,95 @@ class SwipeBoard {
         this._buildKeys();
     }
 
-    _buildKeys() {
+    _clearKeys() {
         this._cancelAll();
         for (const k of this._keys)
-            k.actor.destroy();
+            k.actor?.destroy();
         this._trail?.destroy();
         this._trail = null;
         this._keys = [];
         this._rows = [];
         this._suggKeys = [];
+    }
 
-        const rows = LAYERS[this._layer];
-        const pad = CONFIG.padding;
-        const gap = CONFIG.gap;
-        const unit = (this._width - 2 * pad) / 10;
-        const sw = CONFIG.suggestionRowWeight;
-        const totalWeight = sw + rows.reduce((s, r) => s + (r.weight ?? 1), 0);
-        const rowUnit = (this._height - 2 * pad) / totalWeight;
-        this._unit = unit;
-
-        // Suggestion bar: three slots, best guess in the middle.
-        let y = pad;
-        const sh = rowUnit * sw;
-        const suggRow = {y, h: sh, keys: []};
-        const slotW = (this._width - 2 * pad) / 3;
-        for (let i = 0; i < 3; i++) {
-            const key = {type: 'suggest', slot: i, x: pad + i * slotW, y, w: slotW, h: sh};
+    // Creates the actor for a key and registers it.
+    _addKey(key, rowInfo, {fontScale = 0.4, gap = TUNING.gap} = {}) {
+        const bin = new St.Bin({style_class: `sb-key ${key.cls ?? ''}`.trim()});
+        if (key.icon) {
+            bin.set_child(new St.Icon({
+                icon_name: key.icon,
+                style_class: 'sb-key-icon',
+                icon_size: Math.round(Math.min(key.h, key.w) * 0.32),
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        } else if (key.thumb) {
+            bin.style = `background-image: ${cssUrl(key.thumb)}; background-size: cover;`;
+        } else {
             key.label = new St.Label({
-                text: '',
-                style: `font-size: ${Math.round(sh * 0.42)}px;`,
+                text: key.text ?? '',
+                style: `font-size: ${Math.max(8, Math.round(key.h * fontScale))}px;`,
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             });
-            key.actor = new St.Bin({
-                style_class: i === 1 ? 'sb-sugg sb-sugg-best' : 'sb-sugg',
-                child: key.label,
-            });
-            key.actor.set_position(Math.round(key.x), Math.round(y));
-            key.actor.set_size(Math.round(slotW), Math.round(sh));
-            this.actor.add_child(key.actor);
-            this._keys.push(key);
-            this._suggKeys.push(key);
-            suggRow.keys.push(key);
+            bin.set_child(key.label);
         }
-        this._rows.push(suggRow);
-        y += sh;
+        bin.set_position(Math.round(key.x + gap / 2), Math.round(key.y + gap / 2));
+        bin.set_size(Math.max(1, Math.round(key.w - gap)), Math.max(1, Math.round(key.h - gap)));
+        key.actor = bin;
+        this.actor.add_child(bin);
+        this._keys.push(key);
+        rowInfo?.keys.push(key);
+        return key;
+    }
 
-        for (const row of rows) {
-            const rh = rowUnit * (row.weight ?? 1);
-            const rowInfo = {y, h: rh, keys: []};
-            let x = pad + (row.indent ?? 0) * unit;
+    _buildKeys() {
+        this._clearKeys();
+        const pad = TUNING.padding;
+        const unit = (this._width - 2 * pad) / 10;
+        this._unit = unit;
+        this._innerW = this._width - 2 * pad;
 
-            for (const token of row.keys) {
-                const spec = SPECIAL[token] ?? {type: 'char', ch: token, w: 1, cls: row.cls ?? ''};
-                const w = spec.w * unit;
-                const key = {...spec, x, y, w, h: rh};
-                key.actor = this._makeKeyActor(key, rh);
-                key.actor.set_position(Math.round(x + gap / 2), Math.round(y + gap / 2));
-                key.actor.set_size(Math.round(w - gap), Math.round(rh - gap));
-                this.actor.add_child(key.actor);
-                this._keys.push(key);
-                rowInfo.keys.push(key);
-                x += w;
+        const textLayer = !PANEL_LAYERS.includes(this._layer);
+        let rows = textLayer ? LAYERS[this._layer] : null;
+        if (textLayer && this._layer === 'letters' && !this.cfg.numberRow)
+            rows = rows.filter(r => !r.numberRow);
+
+        // Row height is the same on every page so the keyboard doesn't jump around.
+        const sw = TUNING.suggestionRowWeight;
+        const fullRows = this.cfg.numberRow ? 4.8 : 4;
+        const rowUnit = (this._height - 2 * pad) / (sw + fullRows);
+        this._rowUnit = rowUnit;
+
+        const topH = rowUnit * sw;
+        const topRow = {y: pad, h: topH, keys: []};
+        this._rows.push(topRow);
+        let y = pad + topH;
+
+        if (textLayer) {
+            if (this._target === 'gifquery')
+                this._buildGifQueryBar(topRow);
+            else
+                this._buildSuggestionBar(topRow);
+            // stretch rows to fill the space
+            const weight = rows.reduce((s, r) => s + (r.weight ?? 1), 0);
+            const scale = fullRows / weight;
+            for (const row of rows)
+                y = this._buildKeyRow(row, y, rowUnit * (row.weight ?? 1) * scale);
+        } else {
+            const bottomH = rowUnit;
+            const contentH = this._height - pad - y - bottomH;
+            if (this._layer === 'emoji')
+                this._buildEmojiPanel(topRow, y, contentH);
+            else if (this._layer === 'emoticon')
+                this._buildEmoticonPanel(topRow, y, contentH);
+            else
+                this._buildGifPanel(topRow, y, contentH);
+            this._buildKeyRow({keys: BOTTOM_PANELS}, y + contentH, bottomH);
+            for (const k of this._keys) {
+                if (k.type === 'layer' && k.to === this._layer)
+                    k.actor.add_style_class_name('sb-active');
             }
-            this._rows.push(rowInfo);
-            y += rh;
         }
 
         // Frame of the letter keys, used to normalise swipe coordinates.
@@ -483,7 +483,7 @@ class SwipeBoard {
             this._letterFrame = null;
         }
 
-        if (CONFIG.showSwipeTrail) {
+        if (this.cfg.showSwipeTrail && textLayer) {
             this._trail = new St.DrawingArea({reactive: false});
             this._trail.set_position(0, 0);
             this._trail.set_size(this._width, this._height);
@@ -495,6 +495,360 @@ class SwipeBoard {
         this._renderSuggestions();
     }
 
+    _buildKeyRow(row, y, rh) {
+        const pad = TUNING.padding;
+        const unit = this._unit;
+        const rowInfo = {y, h: rh, keys: []};
+        let x = pad + (row.indent ?? 0) * unit;
+        for (const token of row.keys) {
+            const spec = SPECIAL[token] ?? {type: 'char', ch: token, text: token, w: 1, cls: row.cls ?? ''};
+            const w = spec.w * unit;
+            const scale = spec.small ? 0.26 : spec.cls === 'sb-num' ? 0.36 : 0.4;
+            this._addKey({...spec, x, y, w, h: rh}, rowInfo, {fontScale: scale});
+            x += w;
+        }
+        this._rows.push(rowInfo);
+        return y + rh;
+    }
+
+    _buildSuggestionBar(topRow) {
+        const pad = TUNING.padding;
+        const slotW = this._innerW / 3;
+        for (let i = 0; i < 3; i++) {
+            const key = this._addKey({
+                type: 'suggest', slot: i, x: pad + i * slotW, y: topRow.y, w: slotW, h: topRow.h,
+                cls: i === 1 ? 'sb-sugg sb-sugg-best' : 'sb-sugg', text: '',
+            }, topRow, {fontScale: 0.42, gap: 0});
+            this._suggKeys.push(key);
+        }
+    }
+
+    _buildGifQueryBar(topRow) {
+        const pad = TUNING.padding;
+        const u = this._unit;
+        this._gifQueryKey = this._addKey({
+            type: 'noop', x: pad, y: topRow.y, w: 8.5 * u, h: topRow.h,
+            cls: 'sb-searchbox', text: `🔍 ${this._gifQueryText}▏`,
+        }, topRow, {fontScale: 0.4});
+        this._addKey({
+            type: 'gifcancel', x: pad + 8.5 * u, y: topRow.y, w: 1.5 * u, h: topRow.h,
+            cls: 'sb-mod', text: '✕',
+        }, topRow, {fontScale: 0.4});
+    }
+
+    // A row of tabs followed by ‹ page › controls.
+    _buildTabs(topRow, tabs, active, pageText) {
+        const pad = TUNING.padding;
+        const navW = this._unit * 0.9;
+        const infoW = this._unit * 0.9;
+        const tabsW = this._innerW - 2 * navW - infoW;
+        let x = pad;
+        const total = tabs.reduce((s, t) => s + (t.w ?? 1), 0);
+        tabs.forEach((t, i) => {
+            const w = tabsW * (t.w ?? 1) / total;
+            this._addKey({...t, x, y: topRow.y, w, h: topRow.h,
+                cls: `sb-tab ${i === active ? 'sb-active' : ''} ${t.cls ?? ''}`}, topRow,
+            {fontScale: t.fontScale ?? 0.5, gap: 4});
+            x += w;
+        });
+        this._addKey({type: 'pageprev', x, y: topRow.y, w: navW, h: topRow.h, cls: 'sb-tab', text: '‹'},
+            topRow, {fontScale: 0.55, gap: 4});
+        x += navW;
+        this._addKey({type: 'noop', x, y: topRow.y, w: infoW, h: topRow.h, cls: 'sb-tab sb-pageinfo', text: pageText},
+            topRow, {fontScale: 0.32, gap: 4});
+        x += infoW;
+        this._addKey({type: 'pagenext', x, y: topRow.y, w: navW, h: topRow.h, cls: 'sb-tab', text: '›'},
+            topRow, {fontScale: 0.55, gap: 4});
+    }
+
+    // Lays items out in a grid page; returns [pageCount].
+    _buildGrid(items, y, contentH, rowsN, colsN, page, makeKey) {
+        const pad = TUNING.padding;
+        const perPage = rowsN * colsN;
+        const pages = Math.max(1, Math.ceil(items.length / perPage));
+        const cellW = this._innerW / colsN;
+        const cellH = contentH / rowsN;
+        const slice = items.slice(page * perPage, (page + 1) * perPage);
+        for (let r = 0; r < rowsN; r++) {
+            const rowInfo = {y: y + r * cellH, h: cellH, keys: []};
+            for (let c = 0; c < colsN; c++) {
+                const item = slice[r * colsN + c];
+                if (item === undefined)
+                    continue;
+                makeKey(item, {x: pad + c * cellW, y: rowInfo.y, w: cellW, h: cellH}, rowInfo);
+            }
+            this._rows.push(rowInfo);
+        }
+        return pages;
+    }
+
+    _buildMessage(y, contentH, text) {
+        const pad = TUNING.padding;
+        const rowInfo = {y, h: contentH, keys: []};
+        this._addKey({type: 'noop', x: pad, y, w: this._innerW, h: contentH, cls: 'sb-message', text},
+            rowInfo, {fontScale: Math.min(0.18, 28 / contentH)});
+        this._rows.push(rowInfo);
+    }
+
+    // ----- emoji page ------------------------------------------------------
+
+    _recentEmoji() {
+        return this._settings.get_strv('recent-emoji');
+    }
+
+    _emojiItems(cat) {
+        if (cat < 0)
+            return this._recentEmoji().map(e => [e, '', 0]);
+        return this._emoji[cat]?.emojis ?? [];
+    }
+
+    _emojiGrid(contentH) {
+        const rowsN = Math.max(3, Math.round(contentH / (this._rowUnit * 0.95)));
+        const cell = contentH / rowsN;
+        const colsN = Math.max(6, Math.floor(this._innerW / cell));
+        return [rowsN, colsN];
+    }
+
+    _buildEmojiPanel(topRow, y, contentH) {
+        const v = this._emojiView;
+        if (v.cat < 0 && this._recentEmoji().length === 0)
+            v.cat = 0;
+        const [rowsN, colsN] = this._emojiGrid(contentH);
+        const items = this._emojiItems(v.cat);
+        const pages = Math.max(1, Math.ceil(items.length / (rowsN * colsN)));
+        v.page = Math.min(v.page, pages - 1);
+
+        const tabs = [{type: 'tab', cat: -1, text: '🕘'},
+            ...this._emoji.map((c, i) => ({type: 'tab', cat: i, text: c.icon}))];
+        this._buildTabs(topRow, tabs, v.cat + 1, `${v.page + 1}/${pages}`);
+
+        this._buildGrid(items, y, contentH, rowsN, colsN, v.page, (it, r, rowInfo) => {
+            this._addKey({type: 'emoji', ch: it[0], skin: !!it[2], text: it[0], cls: 'sb-cell', ...r},
+                rowInfo, {fontScale: 0.55, gap: 2});
+        });
+    }
+
+    // ----- emoticon page ---------------------------------------------------
+
+    _emoteItems(cat) {
+        if (cat < 0)
+            return this.cfg.customEmoticons;
+        return this._emoticons[cat]?.items ?? [];
+    }
+
+    _buildEmoticonPanel(topRow, y, contentH) {
+        const v = this._emoteView;
+        if (v.cat < 0 && this.cfg.customEmoticons.length === 0)
+            v.cat = 0;
+        const rowsN = Math.max(3, Math.round(contentH / (this._rowUnit * 0.95)));
+        const colsN = Math.max(3, Math.floor(this._innerW / (this._rowUnit * 2.6)));
+        const items = this._emoteItems(v.cat);
+        const pages = Math.max(1, Math.ceil(items.length / (rowsN * colsN)));
+        v.page = Math.min(v.page, pages - 1);
+
+        const tabs = [{type: 'tab', cat: -1, text: '★', fontScale: 0.45},
+            ...this._emoticons.map((c, i) => ({type: 'tab', cat: i, text: c.icon, fontScale: 0.3, w: 1.6}))];
+        this._buildTabs(topRow, tabs, v.cat + 1, `${v.page + 1}/${pages}`);
+
+        if (v.cat < 0 && !items.length) {
+            this._buildMessage(y, contentH, 'Add your own emoticons in SwipeBoard settings');
+            return;
+        }
+        this._buildGrid(items, y, contentH, rowsN, colsN, v.page, (text, r, rowInfo) => {
+            this._addKey({type: 'emoticon', text, cls: 'sb-cell', ...r}, rowInfo,
+                {fontScale: text.length > 8 ? 0.26 : 0.34, gap: 3});
+        });
+    }
+
+    // ----- GIF page --------------------------------------------------------
+
+    _gifGrid(contentH) {
+        const rowsN = 2;
+        const cellH = contentH / rowsN;
+        const colsN = Math.max(2, Math.floor(this._innerW / (cellH * 1.35)));
+        return [rowsN, colsN];
+    }
+
+    _buildGifPanel(topRow, y, contentH) {
+        const g = this._gif;
+        const [rowsN, colsN] = this._gifGrid(contentH);
+        const perPage = rowsN * colsN;
+        const loadedPages = Math.max(1, Math.ceil(g.items.length / perPage));
+        if (!g.loading)
+            g.page = Math.min(g.page, loadedPages - 1);
+        const page = Math.min(g.page, loadedPages - 1);
+
+        const activeChip = g.query ? GIF_CHIPS.indexOf(g.query) : 0;
+        const tabs = [
+            {type: 'gifsearch', text: g.query && activeChip < 0 ? `🔍 ${g.query}` : '🔍 Search', w: 2.4, fontScale: 0.36, cls: 'sb-searchbox'},
+            ...GIF_CHIPS.map(c => ({type: 'gifchip', query: c === 'Trending' ? '' : c, text: c, fontScale: 0.34})),
+        ];
+        const pageText = g.loading && g.page >= loadedPages ? '…' : `${page + 1}/${loadedPages}${g.hasNext ? '+' : ''}`;
+        this._buildTabs(topRow, tabs, activeChip >= 0 ? activeChip + 1 : 0, pageText);
+
+        if (!this.cfg.klipyKey) {
+            this._buildMessage(y, contentH,
+                'GIF search needs a free KLIPY API key.\nOpen SwipeBoard settings → Emoji & GIFs to add one.');
+            return;
+        }
+        if (!g.items.length) {
+            if (!g.loading && !g.error)
+                this._loadGifs(g.query, false);
+            this._buildMessage(y, contentH, g.error || 'Loading GIFs…');
+            return;
+        }
+        this._buildGrid(g.items, y, contentH, rowsN, colsN, page, (item, r, rowInfo) => {
+            this._addKey({type: 'gif', item, thumb: item.thumb, cls: 'sb-gif', ...r}, rowInfo, {gap: 4});
+        });
+        // "Powered by KLIPY" (their attribution requirement)
+        const tag = new St.Label({text: 'via KLIPY', style_class: 'sb-attrib'});
+        tag.set_position(Math.round(this._width - TUNING.padding - 70), Math.round(y + contentH - 18));
+        this.actor.add_child(tag);
+        this._keys.push({type: 'deco', actor: tag, x: 0, y: 0, w: 0, h: 0});
+    }
+
+    _customerId() {
+        let id = this._settings.get_string('klipy-customer-id');
+        if (!id) {
+            id = GLib.uuid_string_random();
+            this._settings.set_string('klipy-customer-id', id);
+        }
+        return id;
+    }
+
+    _loadGifs(query, append) {
+        const g = this._gif;
+        if (!this._engine?.ready) {
+            g.error = this._engine?.statusText() || 'GIF search needs the helper — run ./doctor.sh';
+            return;
+        }
+        const seq = ++g.seq;
+        if (!append) {
+            g.query = query;
+            g.items = [];
+            g.apiPage = 0;
+            g.page = 0;
+        }
+        g.loading = true;
+        g.error = '';
+        const ok = this._engine.request({
+            type: 'gif', key: this.cfg.klipyKey, customer: this._customerId(), query,
+            page: g.apiPage + 1, per_page: 30, filter: this.cfg.gifFilter,
+        }, msg => {
+            if (seq !== g.seq)
+                return;
+            g.loading = false;
+            if (msg.error) {
+                g.error = {
+                    'no-key': 'Add a KLIPY API key in SwipeBoard settings',
+                    'bad-key': 'KLIPY rejected the API key — check it in settings',
+                    'offline': 'Couldn\'t reach KLIPY — are you online?',
+                }[msg.error] ?? `GIF search failed (${msg.error})`;
+            } else {
+                g.items = [...g.items, ...(msg.items ?? [])];
+                g.apiPage += 1;
+                g.hasNext = !!msg.has_next;
+                if (!g.items.length)
+                    g.error = 'No GIFs found';
+            }
+            if (this._shown && this._layer === 'gif')
+                this._buildKeys();
+        });
+        if (!ok) {
+            g.loading = false;
+            g.error = 'GIF search needs the helper — run ./doctor.sh';
+        }
+    }
+
+    _insertGif(item) {
+        if (this.cfg.gifInsertMode === 'paste') {
+            this._flash('Fetching GIF…');
+            this._engine?.request({type: 'gif_file', url: item.url}, msg => {
+                if (msg.error || !msg.path) {
+                    this._flash('Couldn\'t download the GIF');
+                    return;
+                }
+                const uri = GLib.filename_to_uri(msg.path, null);
+                St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'text/uri-list',
+                    new GLib.Bytes(new TextEncoder().encode(`${uri}\r\n`)));
+                this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_v);
+                this._flash('GIF pasted (copied to clipboard too)');
+            });
+        } else {
+            this._commit(item.url);
+            this._flash('GIF link inserted — send to post it');
+        }
+    }
+
+    // ----- page turning (emoji / emoticon / GIF) ---------------------------
+
+    _turnPage(dir) {
+        if (this._layer === 'emoji' || this._layer === 'emoticon') {
+            const v = this._layer === 'emoji' ? this._emojiView : this._emoteView;
+            const cats = this._layer === 'emoji' ? this._emoji.length : this._emoticons.length;
+            const contentH = this._contentHeight();
+            let rowsN, colsN;
+            if (this._layer === 'emoji') {
+                [rowsN, colsN] = this._emojiGrid(contentH);
+            } else {
+                rowsN = Math.max(3, Math.round(contentH / (this._rowUnit * 0.95)));
+                colsN = Math.max(3, Math.floor(this._innerW / (this._rowUnit * 2.6)));
+            }
+            const count = cat => (this._layer === 'emoji' ? this._emojiItems(cat) : this._emoteItems(cat)).length;
+            const pagesOf = cat => Math.max(1, Math.ceil(count(cat) / (rowsN * colsN)));
+            v.page += dir;
+            // flow into the next / previous category, like a continuous scroll
+            if (v.page >= pagesOf(v.cat)) {
+                if (v.cat + 1 < cats) {
+                    v.cat += 1;
+                    v.page = 0;
+                } else {
+                    v.page = pagesOf(v.cat) - 1;
+                }
+            } else if (v.page < 0) {
+                const minCat = this._layer === 'emoji'
+                    ? (this._recentEmoji().length ? -1 : 0)
+                    : (this.cfg.customEmoticons.length ? -1 : 0);
+                if (v.cat - 1 >= minCat) {
+                    v.cat -= 1;
+                    v.page = pagesOf(v.cat) - 1;
+                } else {
+                    v.page = 0;
+                }
+            }
+        } else if (this._layer === 'gif') {
+            const g = this._gif;
+            const [rowsN, colsN] = this._gifGrid(this._contentHeight());
+            const perPage = rowsN * colsN;
+            const loaded = Math.max(1, Math.ceil(g.items.length / perPage));
+            const next = g.page + dir;
+            if (next < 0 || g.loading)
+                return;
+            if (next >= loaded) {
+                if (!g.hasNext)
+                    return;
+                g.page = next;
+                this._loadGifs(g.query, true);
+            } else {
+                g.page = next;
+            }
+        }
+        this._buildKeys();
+    }
+
+    _contentHeight() {
+        const pad = TUNING.padding;
+        return this._height - 2 * pad - this._rowUnit * TUNING.suggestionRowWeight - this._rowUnit;
+    }
+
+    _pushRecent(emoji) {
+        const list = this._recentEmoji().filter(e => e !== emoji);
+        list.unshift(emoji);
+        this._settings.set_strv('recent-emoji', list.slice(0, TUNING.maxRecent));
+    }
+
+    // ----- swipe trail -----------------------------------------------------
+
     _paintTrail(area) {
         const cr = area.get_context();
         cr.setOperator(Cairo.Operator.CLEAR);
@@ -503,7 +857,8 @@ class SwipeBoard {
         const pts = this._trailPoints;
         if (pts && pts.length > 1) {
             const tail = pts.slice(-80);
-            cr.setSourceRGBA(0.54, 0.71, 0.97, 0.75);
+            const light = this.cfg.theme === 'light';
+            cr.setSourceRGBA(light ? 0.10 : 0.54, light ? 0.45 : 0.71, light ? 0.91 : 0.97, 0.75);
             cr.setLineWidth(Math.max(4, this._unit * 0.07));
             cr.setLineCap(Cairo.LineCap.ROUND);
             cr.setLineJoin(Cairo.LineJoin.ROUND);
@@ -520,28 +875,7 @@ class SwipeBoard {
         this._trail?.queue_repaint();
     }
 
-    _makeKeyActor(key, rowHeight) {
-        const bin = new St.Bin({style_class: `sb-key ${key.cls ?? ''}`.trim()});
-        if (key.icon) {
-            bin.set_child(new St.Icon({
-                icon_name: key.icon,
-                style_class: 'sb-key-icon',
-                icon_size: Math.round(rowHeight * 0.32),
-                x_align: Clutter.ActorAlign.CENTER,
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
-        } else {
-            const size = key.small ? 0.26 : key.cls === 'sb-num' ? 0.36 : 0.4;
-            key.label = new St.Label({
-                text: key.type === 'char' ? key.ch : key.label,
-                style: `font-size: ${Math.round(rowHeight * size)}px;`,
-                x_align: Clutter.ActorAlign.CENTER,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            bin.set_child(key.label);
-        }
-        return bin;
-    }
+    // ----- hit testing -----------------------------------------------------
 
     _hit(x, y) {
         if (!this._rows.length)
@@ -557,6 +891,9 @@ class SwipeBoard {
                 best = k;
             }
         }
+        // in grids, a touch on an empty cell shouldn't hit the nearest item
+        if (best && bestDist > 0 && ['emoji', 'emoticon', 'gif'].includes(best.type))
+            return null;
         return best;
     }
 
@@ -633,7 +970,6 @@ class SwipeBoard {
     _getPointer(id) {
         if (this._pointers.has(id))
             return [id, this._pointers.get(id)];
-        // Fallback if sequence objects can't be matched: use the only active one.
         if (this._pointers.size === 1 && id !== 'mouse') {
             const [onlyId, p] = this._pointers.entries().next().value;
             if (onlyId !== 'mouse')
@@ -642,9 +978,24 @@ class SwipeBoard {
         return [id, null];
     }
 
+    _longPressChars(key) {
+        if (key.type === 'emoji')
+            return key.skin ? skinVariants(key.ch) : null;
+        if (key.type !== 'char')
+            return null;
+        let chars = LONG_PRESS[key.ch] ?? [];
+        if (!this.cfg.numberRow && this._layer === 'letters' && TOP_ROW_DIGITS[key.ch])
+            chars = [TOP_ROW_DIGITS[key.ch], ...chars];
+        if (!chars.length)
+            return null;
+        if (this._shift !== 'off')
+            chars = chars.map(c => (isLetter(c) ? c.toUpperCase() : c));
+        return chars;
+    }
+
     _press(id, x, y, t) {
         const key = this._hit(x, y);
-        if (!key)
+        if (!key || key.type === 'noop' || key.type === 'deco')
             return;
         const p = {key, startX: x, startY: y, x, y, path: [{x, y, t}], mode: 'tap', timer: 0};
         this._pointers.set(id, p);
@@ -652,19 +1003,28 @@ class SwipeBoard {
 
         if (key.type === 'bksp') {
             this._backspace(true);
-            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CONFIG.repeatDelayMs, () => {
+            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.repeatDelayMs, () => {
                 p.mode = 'repeat';
-                p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CONFIG.repeatIntervalMs, () => {
+                p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.repeatIntervalMs, () => {
                     this._backspace();
                     return GLib.SOURCE_CONTINUE;
                 });
                 return GLib.SOURCE_REMOVE;
             });
-        } else if (key.type === 'char' && LONG_PRESS[key.ch]) {
-            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CONFIG.longPressMs, () => {
+            return;
+        }
+
+        if (key.type === 'char')
+            this._showPreview(p);
+
+        const chars = this._longPressChars(key);
+        if (chars) {
+            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.cfg.longPressMs, () => {
                 p.timer = 0;
-                if (p.mode === 'tap')
-                    this._openPopup(p);
+                if (p.mode === 'tap') {
+                    this._hidePreview(p);
+                    this._openPopup(p, chars);
+                }
                 return GLib.SOURCE_REMOVE;
             });
         }
@@ -677,6 +1037,8 @@ class SwipeBoard {
         p.x = x;
         p.y = y;
         p.path.push({x, y, t});
+        const dx = x - p.startX;
+        const dy = y - p.startY;
 
         if (p.mode === 'popup') {
             this._updatePopup(p);
@@ -690,10 +1052,9 @@ class SwipeBoard {
         // Slide on the space bar to move the cursor (Gboard trick).
         if (p.key.type === 'space') {
             const step = this._unit * 0.35;
-            if (p.mode === 'tap' && Math.abs(x - p.startX) > step) {
+            if (p.mode === 'tap' && Math.abs(dx) > step) {
                 p.mode = 'cursor';
                 p.cursorBase = p.startX;
-                // we no longer know what's before the cursor
                 this._history = '';
                 this._lastSwipe = null;
                 this._clearSuggestions();
@@ -714,12 +1075,42 @@ class SwipeBoard {
             return;
         }
 
+        // Slide left on backspace to delete whole words.
+        if (p.key.type === 'bksp' && this._target === 'app') {
+            const step = this._unit * 0.6;
+            if ((p.mode === 'tap' || p.mode === 'repeat') && dx < -step * 0.6) {
+                this._clearTimer(p);
+                p.mode = 'worddel';
+                p.delBase = p.startX - step * 0.6;
+                this._history = '';
+                this._lastSwipe = null;
+                this._clearSuggestions();
+            }
+            if (p.mode === 'worddel') {
+                while (x < p.delBase) {
+                    this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_BackSpace);
+                    p.delBase -= step;
+                }
+            }
+            return;
+        }
+
+        // Horizontal drag on a grid page turns the page.
+        if (['emoji', 'emoticon', 'gif'].includes(p.key.type) && p.mode === 'tap' &&
+            Math.abs(dx) > this._rowUnit * 0.8 && Math.abs(dx) > Math.abs(dy)) {
+            this._clearTimer(p);
+            p.mode = 'page';
+            p.key.actor.remove_style_class_name('sb-pressed');
+            return;
+        }
+
         // Dragging across letters = a swipe.
         if (p.mode === 'tap' && p.key.type === 'char' && this._layer === 'letters' &&
             isLetter(p.key.ch)) {
-            const travel = Math.hypot(x - p.startX, y - p.startY);
-            if (travel > this._unit * CONFIG.swipeMinTravel) {
+            const travel = Math.hypot(dx, dy);
+            if (travel > this._unit * TUNING.swipeMinTravel) {
                 this._clearTimer(p);
+                this._hidePreview(p);
                 p.mode = 'swipe';
                 p.key.actor.remove_style_class_name('sb-pressed');
                 this._setTrail(p.path);
@@ -733,7 +1124,8 @@ class SwipeBoard {
             return;
         this._pointers.delete(realId);
         this._clearTimer(p);
-        p.key.actor.remove_style_class_name('sb-pressed');
+        this._hidePreview(p);
+        p.key.actor?.remove_style_class_name('sb-pressed');
         p.path.push({x, y, t});
 
         switch (p.mode) {
@@ -744,8 +1136,12 @@ class SwipeBoard {
             this._setTrail(null);
             this._onSwipe(p.path);
             break;
+        case 'page':
+            this._turnPage(x < p.startX ? 1 : -1);
+            break;
         case 'cursor':
         case 'repeat':
+        case 'worddel':
             break;
         default:
             this._activate(p.key);
@@ -759,7 +1155,8 @@ class SwipeBoard {
         this._pointers.delete(realId);
         this._clearTimer(p);
         this._closePopup(p);
-        p.key.actor.remove_style_class_name('sb-pressed');
+        this._hidePreview(p);
+        p.key.actor?.remove_style_class_name('sb-pressed');
         if (p.mode === 'swipe')
             this._setTrail(null);
     }
@@ -768,6 +1165,7 @@ class SwipeBoard {
         for (const p of this._pointers.values()) {
             this._clearTimer(p);
             this._closePopup(p);
+            this._hidePreview(p);
         }
         this._pointers.clear();
         this._trailPoints = null;
@@ -780,13 +1178,87 @@ class SwipeBoard {
         }
     }
 
+    // ----- key preview bubble ---------------------------------------------
+
+    _showPreview(p) {
+        if (!this.cfg.keyPreview || this._layer !== 'letters' && !this._layer.startsWith('sym'))
+            return;
+        const k = p.key;
+        let text = k.ch;
+        if (this._shift !== 'off' && isLetter(text))
+            text = text.toUpperCase();
+        const h = Math.round(k.h * 1.05);
+        const w = Math.round(k.w - TUNING.gap);
+        const bubble = new St.Bin({
+            style_class: 'sb-preview',
+            width: w,
+            height: h,
+            child: new St.Label({
+                text,
+                style: `font-size: ${Math.round(h * 0.5)}px;`,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            }),
+        });
+        bubble.set_position(Math.round(k.x + TUNING.gap / 2), Math.round(k.y - h - 2));
+        this.actor.add_child(bubble);
+        p.preview = bubble;
+    }
+
+    _hidePreview(p) {
+        if (p.preview) {
+            p.preview.destroy();
+            p.preview = null;
+        }
+    }
+
     // ----- key actions -----------------------------------------------------
 
     _activate(key) {
-        if (key.type === 'suggest') {
+        switch (key.type) {
+        case 'suggest':
             this._applySuggestion(key.slot);
             return;
+        case 'emoji':
+            this._commit(key.ch);
+            this._pushRecent(key.ch);
+            return;
+        case 'emoticon':
+            this._commit(key.text);
+            return;
+        case 'gif':
+            this._insertGif(key.item);
+            return;
+        case 'tab':
+            if (this._layer === 'emoji')
+                this._emojiView = {cat: key.cat, page: 0};
+            else
+                this._emoteView = {cat: key.cat, page: 0};
+            this._buildKeys();
+            return;
+        case 'pageprev':
+            this._turnPage(-1);
+            return;
+        case 'pagenext':
+            this._turnPage(1);
+            return;
+        case 'gifchip':
+            this._loadGifs(key.query, false);
+            this._buildKeys();
+            return;
+        case 'gifsearch':
+            this._target = 'gifquery';
+            this._gifQueryText = '';
+            this._layer = 'letters';
+            this._buildKeys();
+            return;
+        case 'gifcancel':
+            this._target = 'app';
+            this._layer = 'gif';
+            this._buildKeys();
+            return;
         }
+
         if (key.type !== 'space')
             this._lastSpace = 0;
         if (key.type !== 'shift' && key.type !== 'layer')
@@ -797,6 +1269,8 @@ class SwipeBoard {
             let ch = key.ch;
             if (this._shift !== 'off' && isLetter(ch))
                 ch = ch.toUpperCase();
+            if (!/[\p{L}']/u.test(ch))
+                this._learnCurrentWord();
             this._commit(ch);
             if (this._shift === 'once')
                 this._setShift('off');
@@ -805,9 +1279,16 @@ class SwipeBoard {
         }
         case 'space':
             this._typeSpace();
-            this._clearSuggestions();
             break;
         case 'enter':
+            if (this._target === 'gifquery') {
+                this._target = 'app';
+                this._layer = 'gif';
+                this._loadGifs(this._gifQueryText.trim(), false);
+                this._buildKeys();
+                break;
+            }
+            this._learnCurrentWord();
             this._sendKeyval(Clutter.KEY_Return);
             this._history = '\n';
             this._clearSuggestions();
@@ -816,7 +1297,7 @@ class SwipeBoard {
             break;
         case 'shift': {
             const now = nowMs();
-            if (now - this._lastShiftTap < CONFIG.shiftDoubleTapMs)
+            if (now - this._lastShiftTap < TUNING.shiftDoubleTapMs)
                 this._setShift('lock');
             else
                 this._setShift(this._shift === 'off' ? 'once' : 'off');
@@ -824,6 +1305,10 @@ class SwipeBoard {
             break;
         }
         case 'layer':
+            if (PANEL_LAYERS.includes(key.to) && this._target === 'gifquery')
+                this._target = 'app';
+            if (key.to === 'gif' && !this._gif.items.length)
+                this._gif.error = '';
             this._layer = key.to;
             this._buildKeys();
             break;
@@ -831,14 +1316,19 @@ class SwipeBoard {
             this.hide();
             break;
         case 'bksp':
-            // already handled on press
+            // handled on press
             break;
         }
     }
 
     _typeSpace() {
+        if (this._target === 'gifquery') {
+            this._commit(' ');
+            return;
+        }
+        this._learnCurrentWord();
         const now = nowMs();
-        if (this._lastSpace && now - this._lastSpace < CONFIG.doubleSpaceMs &&
+        if (this.cfg.doubleSpacePeriod && this._lastSpace && now - this._lastSpace < TUNING.doubleSpaceMs &&
             /[\p{L}\p{N}] $/u.test(this._history)) {
             // double space -> ". "
             this._deleteBefore(1);
@@ -850,9 +1340,15 @@ class SwipeBoard {
         }
         if (this._autoCap && this._shift === 'off' && /[.!?] $/.test(this._history))
             this._setShift('once');
+        this._requestPredictions();
     }
 
     _backspace(first = false) {
+        if (this._target === 'gifquery') {
+            this._gifQueryText = this._gifQueryText.slice(0, -1);
+            this._updateGifQueryBar();
+            return;
+        }
         // Right after a swipe, backspace removes the whole swiped word (like Gboard).
         const sw = this._lastSwipe;
         this._lastSwipe = null;
@@ -878,6 +1374,11 @@ class SwipeBoard {
     }
 
     _commit(text) {
+        if (this._target === 'gifquery') {
+            this._gifQueryText += text;
+            this._updateGifQueryBar();
+            return;
+        }
         if (this._hasImFocus()) {
             Main.inputMethod.commit(text);
         } else {
@@ -888,6 +1389,11 @@ class SwipeBoard {
     }
 
     _deleteBefore(n) {
+        if (this._target === 'gifquery') {
+            this._gifQueryText = [...this._gifQueryText].slice(0, -n).join('');
+            this._updateGifQueryBar();
+            return;
+        }
         if (this._hasImFocus()) {
             Main.inputMethod.delete_surrounding(-n, n);
         } else {
@@ -905,19 +1411,30 @@ class SwipeBoard {
         this._vdev.notify_keyval(t, keyval, Clutter.KeyState.RELEASED);
     }
 
+    _sendCombo(modifier, keyval) {
+        if (!this._vdev)
+            return;
+        const t = GLib.get_monotonic_time();
+        this._vdev.notify_keyval(t, modifier, Clutter.KeyState.PRESSED);
+        this._vdev.notify_keyval(t, keyval, Clutter.KeyState.PRESSED);
+        this._vdev.notify_keyval(t, keyval, Clutter.KeyState.RELEASED);
+        this._vdev.notify_keyval(t, modifier, Clutter.KeyState.RELEASED);
+    }
+
+    _updateGifQueryBar() {
+        if (this._gifQueryKey?.label)
+            this._gifQueryKey.label.text = `🔍 ${this._gifQueryText}▏`;
+    }
+
     // ----- long-press popup ------------------------------------------------
 
-    _openPopup(p) {
+    _openPopup(p, chars) {
         const key = p.key;
-        let chars = LONG_PRESS[key.ch];
-        if (this._shift !== 'off')
-            chars = chars.map(c => (isLetter(c) ? c.toUpperCase() : c));
-
         p.mode = 'popup';
         key.actor.remove_style_class_name('sb-pressed');
 
-        const cellW = Math.round(this._unit * 0.85);
-        const cellH = Math.round(key.h * 0.9);
+        const cellW = Math.round(Math.min(this._unit * 0.85, key.type === 'emoji' ? key.h * 1.1 : 1e9));
+        const cellH = Math.round(Math.min(key.h * 0.95, this._rowUnit * 0.95));
         const inner = 4;
         const box = new St.BoxLayout({style_class: 'sb-popup'});
         const cells = chars.map(c => {
@@ -927,7 +1444,7 @@ class SwipeBoard {
                 height: cellH,
                 child: new St.Label({
                     text: c,
-                    style: `font-size: ${Math.round(cellH * 0.42)}px;`,
+                    style: `font-size: ${Math.round(cellH * (key.type === 'emoji' ? 0.55 : 0.42))}px;`,
                     x_align: Clutter.ActorAlign.CENTER,
                     y_align: Clutter.ActorAlign.CENTER,
                 }),
@@ -968,6 +1485,11 @@ class SwipeBoard {
             return;
         const ch = pop.chars[pop.sel];
         this._closePopup(p);
+        if (p.key.type === 'emoji') {
+            this._commit(ch);
+            this._pushRecent(ch);
+            return;
+        }
         this._lastSwipe = null;
         this._lastSpace = 0;
         this._commit(ch);
@@ -997,11 +1519,22 @@ class SwipeBoard {
         return null;
     }
 
+    _contextText() {
+        return this._history.length ? this._history : this._textBefore() ?? '';
+    }
+
     _charBefore() {
-        if (this._history.length)
-            return this._history.slice(-1);
-        const before = this._textBefore();
-        return before ? before.slice(-1) : null;
+        const t = this._contextText();
+        return t ? t.slice(-1) : null;
+    }
+
+    // The word before the cursor (skipping a half-typed one), if it's in the same sentence.
+    _prevWord(skipCurrent) {
+        let t = this._contextText();
+        if (skipCurrent)
+            t = t.replace(/[\p{L}']+$/u, '');
+        const m = t.match(/([\p{L}']+)[ \t]*$/u);
+        return m ? m[1].toLowerCase() : null;
     }
 
     // Safety check before deleting text: if the app tells us what's before
@@ -1009,6 +1542,15 @@ class SwipeBoard {
     _contextMatches(str) {
         const before = this._textBefore();
         return before === null || before.endsWith(str);
+    }
+
+    _learnCurrentWord() {
+        if (!this.cfg.learnWords || this._sensitive || this._target !== 'app')
+            return;
+        const m = this._history.match(/[\p{L}']+$/u);
+        if (!m || m[0].length < 2)
+            return;
+        this._engine?.send({type: 'learn', word: m[0], prev: this._prevWord(true)});
     }
 
     // ----- swipe -----------------------------------------------------------
@@ -1039,7 +1581,8 @@ class SwipeBoard {
         this._lastSpace = 0;
 
         const seq = ++this._swipeSeq;
-        this._engine.request({type: 'swipe', points, keys, n: 3}, msg => {
+        const prev = this._target === 'app' ? this._prevWord(false) : null;
+        this._engine.request({type: 'swipe', points, keys, prev, n: 3}, msg => {
             if (!this._shown || seq !== this._swipeSeq)
                 return;
             const words = (msg.words ?? []).map(w => {
@@ -1053,9 +1596,13 @@ class SwipeBoard {
                 this._flash(msg.error ? `Swipe error: ${msg.error}` : 'No match');
                 return;
             }
-            const before = this._charBefore();
+            const before = this._target === 'gifquery' ? this._gifQueryText.slice(-1) : this._charBefore();
             const sep = before && !/[\s([{"'“‘/-]/.test(before) ? ' ' : '';
+            if (sep)
+                this._learnCurrentWord();
             this._commit(sep + words[0]);
+            if (this._target !== 'app')
+                return;
             this._lastSwipe = {word: words[0]};
             this._setSuggestions('swipe', words);
         });
@@ -1063,8 +1610,13 @@ class SwipeBoard {
 
     // ----- suggestions -----------------------------------------------------
 
+    _suggestionsAllowed() {
+        return this._engine?.ready && this._target === 'app' && !this._sensitive &&
+            this._layer === 'letters';
+    }
+
     _requestCompletions() {
-        if (!CONFIG.wordCompletions || !this._engine?.ready || this._layer !== 'letters') {
+        if (!this.cfg.wordCompletions || !this._suggestionsAllowed()) {
             this._clearSuggestions();
             return;
         }
@@ -1075,7 +1627,7 @@ class SwipeBoard {
         }
         const prefix = m[0];
         this._pendingPrefix = prefix;
-        this._engine.request({type: 'complete', prefix, n: 3}, msg => {
+        this._engine.request({type: 'complete', prefix, prev: this._prevWord(true), n: 3}, msg => {
             if (!this._shown || this._pendingPrefix !== prefix || this._lastSwipe)
                 return;
             const words = (msg.words ?? []).map(w => matchCase(w, prefix));
@@ -1083,6 +1635,26 @@ class SwipeBoard {
                 this._setSuggestions('complete', words, prefix);
             else
                 this._clearSuggestions();
+        });
+    }
+
+    _requestPredictions() {
+        this._clearSuggestions();
+        if (!this.cfg.nextWord || !this._suggestionsAllowed())
+            return;
+        const prev = this._prevWord(false);
+        if (!prev)
+            return;
+        const token = `predict:${prev}:${this._history.length}`;
+        this._pendingPrefix = token;
+        this._engine.request({type: 'predict', prev, n: 3}, msg => {
+            if (!this._shown || this._pendingPrefix !== token || this._lastSwipe)
+                return;
+            const words = msg.words ?? [];
+            if (words.length) {
+                const cap = this._shift !== 'off';
+                this._setSuggestions('predict', cap ? words.map(w => w[0].toUpperCase() + w.slice(1)) : words);
+            }
         });
     }
 
@@ -1118,7 +1690,8 @@ class SwipeBoard {
 
     _renderSuggestions() {
         this._suggKeys.forEach((k, i) => {
-            k.label.text = this._sugg.slotWords[i] ?? '';
+            if (k.label)
+                k.label.text = this._sugg.slotWords[i] ?? '';
         });
     }
 
@@ -1139,7 +1712,6 @@ class SwipeBoard {
             this._deleteBefore([...current].length);
             this._commit(word);
             this._lastSwipe = {word};
-            // keep the list, but show the chosen word in the middle
             const others = s.slotWords.filter(w => w && w !== word);
             this._setSuggestions('swipe', [word, ...others]);
         } else if (s.kind === 'complete') {
@@ -1148,9 +1720,20 @@ class SwipeBoard {
                 return;
             }
             this._deleteBefore([...s.prefix].length);
-            this._commit(`${word} `);
+            this._commit(word);
             this._lastSwipe = null;
-            this._clearSuggestions();
+            this._learnCurrentWord();
+            this._commit(' ');
+            if (this._shift === 'once')
+                this._setShift('off');
+            this._requestPredictions();
+        } else if (s.kind === 'predict') {
+            this._commit(word);
+            this._learnCurrentWord();
+            this._commit(' ');
+            if (this._shift === 'once')
+                this._setShift('off');
+            this._requestPredictions();
         }
     }
 }
@@ -1188,10 +1771,11 @@ export default class SwipeBoardExtension extends Extension {
     enable() {
         this._signals = [];
         this._lastDeviceTouch = false;
+        this._settings = this.getSettings();
 
         this._engine = new SwipeEngine(
             GLib.build_filenamev([this.path, 'helper', 'swipeboard_helper.py']));
-        this._board = new SwipeBoard(this._engine);
+        this._board = new SwipeBoard(this._engine, this._settings, this.path);
         this._indicator = new Indicator(this._board);
         Main.panel.addToStatusArea(this.uuid, this._indicator);
 
@@ -1241,12 +1825,14 @@ export default class SwipeBoardExtension extends Extension {
         this._board = null;
         this._engine?.destroy();
         this._engine = null;
+        this._settings = null;
     }
 
     _shouldAutoShow() {
-        if (!CONFIG.autoShow || !this._lastDeviceTouch)
+        const cfg = this._board.cfg;
+        if (!cfg.autoShow || !this._lastDeviceTouch)
             return false;
-        if (CONFIG.requireTabletMode) {
+        if (cfg.requireTabletMode) {
             const seat = Clutter.get_default_backend().get_default_seat();
             return seat.get_touch_mode();
         }

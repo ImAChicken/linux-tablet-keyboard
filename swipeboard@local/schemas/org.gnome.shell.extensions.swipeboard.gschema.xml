@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.swipeboard" path="/org/gnome/shell/extensions/swipeboard/">
+
+    <!-- Layout -->
+    <key name="height-landscape" type="d">
+      <default>0.34</default>
+      <range min="0.2" max="0.6"/>
+      <summary>Keyboard height in landscape (share of screen height)</summary>
+    </key>
+    <key name="height-portrait" type="d">
+      <default>0.28</default>
+      <range min="0.15" max="0.5"/>
+      <summary>Keyboard height in portrait (share of screen height)</summary>
+    </key>
+    <key name="number-row" type="b">
+      <default>true</default>
+      <summary>Show a number row above the letters</summary>
+    </key>
+    <key name="theme" type="s">
+      <choices>
+        <choice value="dark"/>
+        <choice value="light"/>
+        <choice value="black"/>
+      </choices>
+      <default>"dark"</default>
+      <summary>Colour theme</summary>
+    </key>
+
+    <!-- Behaviour -->
+    <key name="auto-show" type="b">
+      <default>true</default>
+      <summary>Pop up when a text field is tapped with a finger</summary>
+    </key>
+    <key name="require-tablet-mode" type="b">
+      <default>false</default>
+      <summary>Only pop up automatically in tablet mode</summary>
+    </key>
+    <key name="resize-windows" type="b">
+      <default>true</default>
+      <summary>Push windows up instead of covering them</summary>
+    </key>
+    <key name="auto-capitalize" type="b">
+      <default>true</default>
+      <summary>Capitalise the first letter of sentences</summary>
+    </key>
+    <key name="double-space-period" type="b">
+      <default>true</default>
+      <summary>Double-tap space to type a full stop</summary>
+    </key>
+    <key name="key-preview" type="b">
+      <default>true</default>
+      <summary>Show a bubble above keys as they are pressed</summary>
+    </key>
+    <key name="long-press-ms" type="i">
+      <default>380</default>
+      <range min="200" max="1000"/>
+      <summary>Long-press delay in milliseconds</summary>
+    </key>
+
+    <!-- Swipe & suggestions -->
+    <key name="show-swipe-trail" type="b">
+      <default>true</default>
+      <summary>Draw a trail while swiping</summary>
+    </key>
+    <key name="word-completions" type="b">
+      <default>true</default>
+      <summary>Suggest words while typing</summary>
+    </key>
+    <key name="next-word" type="b">
+      <default>true</default>
+      <summary>Suggest the next word after a space</summary>
+    </key>
+    <key name="learn-words" type="b">
+      <default>true</default>
+      <summary>Learn the words you use (stored only on this computer)</summary>
+    </key>
+    <key name="forget-request" type="i">
+      <default>0</default>
+      <summary>Bumped by the settings window to wipe learned words</summary>
+    </key>
+
+    <!-- Emoji, emoticons & GIFs -->
+    <key name="recent-emoji" type="as">
+      <default>[]</default>
+      <summary>Recently used emoji and emoticons</summary>
+    </key>
+    <key name="custom-emoticons" type="as">
+      <default>[]</default>
+      <summary>Your own emoticons, shown first on the emoticon page</summary>
+    </key>
+    <key name="klipy-api-key" type="s">
+      <default>""</default>
+      <summary>KLIPY API key for GIF search</summary>
+    </key>
+    <key name="klipy-customer-id" type="s">
+      <default>""</default>
+      <summary>Random ID sent to KLIPY (generated automatically)</summary>
+    </key>
+    <key name="gif-insert-mode" type="s">
+      <choices>
+        <choice value="link"/>
+        <choice value="paste"/>
+      </choices>
+      <default>"link"</default>
+      <summary>How GIFs are inserted: as a link, or pasted as a file</summary>
+    </key>
+    <key name="gif-content-filter" type="s">
+      <choices>
+        <choice value="off"/>
+        <choice value="low"/>
+        <choice value="medium"/>
+        <choice value="high"/>
+      </choices>
+      <default>"medium"</default>
+      <summary>GIF safe-search level</summary>
+    </key>
+  </schema>
+</schemalist>

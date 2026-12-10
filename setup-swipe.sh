@@ -25,12 +25,12 @@ if [ ! -x "$VENV/bin/python3" ]; then
   python3 -m venv "$VENV"
 fi
 
-echo "Installing packages (ExecuTorch runtime, numpy, wordfreq)…"
+echo "Installing packages (ExecuTorch runtime, numpy, wordfreq, symspellpy word-pair data)…"
 echo "(pip warnings saying torch/torchao are not installed are expected — they aren't needed)"
 "$VENV/bin/pip" install -q --upgrade pip
 # --no-deps: ExecuTorch normally drags in PyTorch (gigabytes); the runtime alone doesn't need it.
 "$VENV/bin/pip" install -q --no-deps "executorch==1.6.0"
-"$VENV/bin/pip" install -q numpy wordfreq "nvidia-cuda-runtime>=13,<14"
+"$VENV/bin/pip" install -q numpy wordfreq symspellpy "nvidia-cuda-runtime>=13,<14"
 
 mkdir -p "$MODELS"
 if [ ! -s "$MODEL" ]; then

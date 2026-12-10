@@ -43,24 +43,39 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 
 ## Use
 
+**Typing**
 - Tap a text field with your finger and the keyboard pops up, pushing windows up.
-- Tap the keyboard icon in the top bar to show or hide it at any time.
-  Use this for apps that don't trigger it, such as older X11 apps.
-- **Shift:** tap once for one capital letter, double-tap for caps lock.
-- **Long-press** a, c, e, i, l, n, o, s, u, y, z, `.`, `-`, `$`, `?` or `!` for accents and extras. Slide to choose one, then lift.
-- **Slide along the space bar** to move the cursor.
-- **Double-tap space** to type ". ".
-- **Hold backspace** to repeat.
+  The keyboard icon in the top bar shows or hides it any time (for apps that don't trigger it).
+- **Shift:** tap once for one capital, double-tap for caps lock.
+- **Long-press** a letter for accents (and digits on the top row if the number row is off). Slide to pick, then lift.
+- **Slide along the space bar** to move the cursor. **Double-tap space** for ". ".
+- **Hold backspace** to repeat. **Slide left from backspace** to delete whole words.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
-- **Swipe** across letters to type a word. The best guess is typed with a space before it
-  when needed, and alternatives appear in the suggestion bar. Tap one to swap it in.
+
+**Swipe and suggestions**
+- **Swipe** across letters to type a word. Alternatives appear in the bar above. Tap one to swap it in.
 - **Backspace right after a swipe** deletes the whole word.
-- While you **tap**, the suggestion bar offers word completions. Tap one to finish the word and add a space.
+- While you tap, the bar shows **completions**. After a space it shows **next-word predictions**.
+- Guesses use the previous word for context, and learn the words you use. Learned words stay on
+  this computer and are never used in password fields. You can wipe them in settings.
+- No autocorrect: what you tap is what you get.
+
+**Emoji, emoticons and GIFs**
+- **☺** opens emoji. The tabs along the top pick a category, and 🕘 shows your recent ones.
+  **Swipe sideways** or use ‹ › to turn pages. **Long-press** an emoji for skin tones.
+- **:3** opens emoticons and kaomoji, like >//<, uwu and (╯°□°)╯︵ ┻━┻. ★ holds your own, which you add in settings.
+- **GIF** opens GIF search, powered by KLIPY. It needs a free API key: sign up at
+  https://klipy.com/developers, create a key, and paste it in settings › Emoji & GIFs.
+  Tap 🔍 to search: type with the keyboard, then press ⏎. Tap a GIF to insert it.
+  By default the GIF goes in as a link, which Discord, Telegram and most chat apps turn into the GIF.
+  "Pasted file" mode is experimental.
 
 ## Settings
 
-Edit the `CONFIG` block at the top of `extension.js`, for example the keyboard height,
-auto-show, or whether it should only pop up in tablet mode. Then reinstall.
+Open **Extensions** (or Extension Manager), find SwipeBoard and click the ⚙ button.
+You can also run `gnome-extensions prefs swipeboard@local`.
+It covers theme (dark, light or black), height, number row, key preview, auto-show, suggestions, learning,
+the GIF key and your own emoticons. Changes apply immediately.
 
 ## Test without logging out
 

@@ -17,7 +17,7 @@ echo "== Extension"
 [ -d "$EXT" ] && ok "installed at $EXT" || bad "not installed — run ./install.sh"
 state="$(gnome-extensions info "$UUID" 2>/dev/null | grep -i state | xargs)"
 [ -n "$state" ] && echo "  $state" || bad "GNOME doesn't see it yet — log out and back in"
-if [ -d "$EXT" ] && ! diff -rq swipeboard@local "$EXT" >/dev/null 2>&1; then
+if [ -d "$EXT" ] && ! diff -rq -x gschemas.compiled -x __pycache__ swipeboard@local "$EXT" >/dev/null 2>&1; then
   bad "installed copy differs from this folder — run ./install.sh"
 fi
 
@@ -27,7 +27,7 @@ python3 -c 'import ensurepip' 2>/dev/null && ok "python3-venv available" \
 [ -x "$PY" ] && ok "Python environment at $DATA/venv" || bad "no Python environment — run ./setup-swipe.sh"
 if [ -x "$PY" ]; then
   "$PY" -I -c 'import os; os.environ["EXECUTORCH_PYBINDINGS_TENSOR_OUTPUT"]="executorch"
-from executorch.runtime import Runtime; import numpy, wordfreq' 2>/tmp/sb-doctor.err \
+from executorch.runtime import Runtime; import numpy, wordfreq, symspellpy' 2>/tmp/sb-doctor.err \
     && ok "packages import fine" || { bad "package import failed:"; tail -3 /tmp/sb-doctor.err | sed 's/^/         /'; }
 fi
 [ -s "$MODEL" ] && ok "model present ($(du -h "$MODEL" | cut -f1))" || bad "model missing at $MODEL — run ./setup-swipe.sh"
@@ -36,6 +36,10 @@ if [ -x "$PY" ] && [ -s "$MODEL" ]; then
   timeout 60 "$PY" -I swipeboard@local/helper/swipeboard_helper.py --selftest 2>&1 | sed 's/^/    /'
 fi
 if pgrep -f swipeboard_helper.py >/dev/null; then ok "helper is running"; else bad "helper not running (normal until you log in again after setup)"; fi
+
+echo "== Settings"
+key="$(gsettings --schemadir "$EXT/schemas" get org.gnome.shell.extensions.swipeboard klipy-api-key 2>/dev/null)"
+[ -n "$key" ] && [ "$key" != "''" ] && ok "KLIPY key set (GIF search)" || echo "  [info] no KLIPY key — GIF search off (add one in settings)"
 
 echo "== Recent log lines"
 journalctl --user -b -o cat --no-pager 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'
