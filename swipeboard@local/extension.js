@@ -1418,6 +1418,18 @@ class SwipeBoard {
         if (key.type === 'char')
             this._showPreview(p);
 
+        // Super: tap opens the overview, hold latches it for shortcuts (Super+→ …).
+        if (key.type === 'mod' && key.key === 'Super_L') {
+            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.cfg.longPressMs, () => {
+                p.timer = 0;
+                p.mode = 'latched';
+                if (!this._mods.has(Clutter.KEY_Super_L))
+                    this._toggleMod(Clutter.KEY_Super_L);
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+
         const chars = this._longPressChars(key);
         if (chars) {
             p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.cfg.longPressMs, () => {
@@ -1543,6 +1555,7 @@ class SwipeBoard {
         case 'cursor':
         case 'repeat':
         case 'worddel':
+        case 'latched':
             break;
         default:
             this._activate(p.key);
@@ -1670,6 +1683,12 @@ class SwipeBoard {
             this._clearSuggestions();
             return;
         case 'mod':
+            if (key.key === 'Super_L' && !this._mods.has(Clutter.KEY_Super_L)) {
+                // stay up so you can type into the overview's search
+                this._holdOpen(2000);
+                Main.overview.toggle();
+                return;
+            }
             this._toggleMod(keyvalOf(key.key));
             return;
         case 'onehand-full':

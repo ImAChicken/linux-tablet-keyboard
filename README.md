@@ -66,6 +66,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   Caps Lock, arrows and sticky **Shift / Ctrl / Super / Alt**. Tap a modifier, then a key, to send a
   shortcut (Ctrl then C = copy). Modifiers work across both keypads: tap Ctrl in the side panel, then C
   on the main keyboard. Double-tap a modifier to lock it on, and tap again to release.
+  **Super** is different: tap it to open the Activities overview (the keyboard stays up so you can search),
+  or hold it to latch it for shortcuts like Super+→.
   The same keys are on the side panel's **123** tab in one-handed mode.
 - **The space beside the one-handed keyboard** has tabs: **123** (number pad), **☺** (full emoji picker),
   **:3** (emoticons), **GIF** (GIF search) and **📋** (the last 12 things you copied; tap to paste).
