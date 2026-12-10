@@ -118,6 +118,7 @@ const SPECIAL = {
     H_SUPER:  {type: 'holdmod', key: 'Super_L', text: 'Super', cls: 'sb-mod', small: true},
     H_SHIFT:  {type: 'holdmod', key: 'Shift_L', text: 'Shift', cls: 'sb-mod', small: true},
     H_TAB:    {type: 'keyval', key: 'Tab', text: 'Tab', cls: 'sb-mod', small: true},
+    CAPSK:    {type: 'capslock', text: 'Caps', cls: 'sb-mod', small: true},
     // sticky modifiers: tap = next key only, double-tap = locked
     M_SHIFT:  {type: 'mod', key: 'Shift_L', w: 2.5, text: 'Shift', cls: 'sb-mod', small: true},
     M_CTRL:   {type: 'mod', key: 'Control_L', w: 2.5, text: 'Ctrl', cls: 'sb-mod', small: true},
@@ -786,10 +787,17 @@ class SwipeBoard {
         ];
         const rh = h / rows.length;
 
-        // Left edge: Ctrl / Alt / Super / Shift (held like real keys) and Tab.
-        const colW = Math.min(w * 0.14, rh * 2.2);
-        ['H_CTRL', 'H_ALT', 'H_SUPER', 'H_SHIFT', 'H_TAB'].forEach((t, i) => {
-            this._addSideKey({...SPECIAL[t], x, y: y + i * rh, w: colW, h: rh}, {fontScale: 0.28});
+        // Left edge, laid out like a laptop's: Tab on top, then Caps, Shift,
+        // and Ctrl · Super · Alt along the bottom (modifiers are held like real keys).
+        const colW = Math.min(w * 0.2, rh * 2.7);
+        const colRows = [['H_TAB'], ['CAPSK'], ['H_SHIFT'], ['H_CTRL', 'H_SUPER', 'H_ALT']];
+        const ch = h / colRows.length;
+        colRows.forEach((row, r) => {
+            const kw = colW / row.length;
+            row.forEach((t, c) => {
+                this._addSideKey({...SPECIAL[t], x: x + c * kw, y: y + r * ch, w: kw, h: ch},
+                    {fontScale: row.length > 1 ? 0.22 : 0.26});
+            });
         });
 
         // Symbols to the right; don't let keys get absurdly wide on a big panel.
@@ -1347,6 +1355,12 @@ class SwipeBoard {
         for (const k of this._keys) {
             if (k.type === 'char' && k.label && isLetter(k.ch))
                 k.label.text = upper ? k.ch.toUpperCase() : k.ch;
+            if (k.type === 'capslock') {
+                if (this._shift === 'lock')
+                    k.actor.add_style_class_name('sb-shift-lock');
+                else
+                    k.actor.remove_style_class_name('sb-shift-lock');
+            }
             if (k.type === 'shift') {
                 k.actor.remove_style_class_name('sb-shift-once');
                 k.actor.remove_style_class_name('sb-shift-lock');
