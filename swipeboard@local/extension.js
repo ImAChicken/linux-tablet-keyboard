@@ -2401,7 +2401,18 @@ export default class SwipeBoardExtension extends Extension {
             this._lastDeviceTouch = type === Clutter.InputDeviceType.TOUCHSCREEN_DEVICE;
         });
 
+        // Remember the app's last show/hide request, so unpinning can catch up
+        // on a "hide" that was ignored while pinned.
+        this._panelState = null;
+        this._connect(this._settings, 'changed::pinned', () => {
+            if (!this._settings.get_boolean('pinned') &&
+                this._panelState === Clutter.InputPanelState.OFF)
+                this._board.hide();
+        });
+
         this._connect(Main.inputMethod, 'input-panel-state', (_im, state) => {
+            if (state !== Clutter.InputPanelState.TOGGLE)
+                this._panelState = state;
             switch (state) {
             case Clutter.InputPanelState.OFF:
                 if (!this._board.holdingOpen && !this._board.cfg.pinned)
