@@ -1644,6 +1644,10 @@ class SwipeBoard {
             this._settings.set_boolean('one-handed', true);
             return;
         case 'keyval':
+            // Tab / arrows / shortcuts can move focus out of the text box;
+            // stay open through that, like Gboard (Esc may close as normal).
+            if (key.key !== 'Escape')
+                this._holdOpen();
             this._sendKeyval(keyvalOf(key.key));
             this._history = '';
             this._lastSwipe = null;
@@ -1689,6 +1693,7 @@ class SwipeBoard {
             const keyval = key.type === 'space' ? Clutter.KEY_space
                 : key.type === 'enter' ? Clutter.KEY_Return
                     : Clutter.unicode_to_keysym(key.ch.toLowerCase().codePointAt(0));
+            this._holdOpen();
             this._sendKeyval(keyval);
             this._history = '';
             this._clearSuggestions();
@@ -1866,6 +1871,15 @@ class SwipeBoard {
     _modKey(keyval, down) {
         this._vdev?.notify_keyval(GLib.get_monotonic_time(), keyval,
             down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+    }
+
+    _holdOpen(ms = 1000) {
+        this._holdOpenUntil = nowMs() + ms;
+    }
+
+    // True right after we sent a key that may move focus (see _holdOpen).
+    get holdingOpen() {
+        return nowMs() < (this._holdOpenUntil ?? 0);
     }
 
     _modsActive() {
@@ -2313,7 +2327,8 @@ export default class SwipeBoardExtension extends Extension {
         this._connect(Main.inputMethod, 'input-panel-state', (_im, state) => {
             switch (state) {
             case Clutter.InputPanelState.OFF:
-                this._board.hide();
+                if (!this._board.holdingOpen)
+                    this._board.hide();
                 break;
             case Clutter.InputPanelState.ON:
                 if (this._shouldAutoShow())
