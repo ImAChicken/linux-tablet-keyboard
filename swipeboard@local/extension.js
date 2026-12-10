@@ -41,6 +41,9 @@ const SETTINGS = {
     'number-row': ['numberRow', 'boolean'],
     'theme': ['theme', 'string'],
     'text-scale': ['textScale', 'double'],
+    'one-handed': ['oneHanded', 'boolean'],
+    'one-handed-side': ['oneHandSide', 'string'],
+    'one-handed-width': ['oneHandWidth', 'double'],
     'auto-show': ['autoShow', 'boolean'],
     'require-tablet-mode': ['requireTabletMode', 'boolean'],
     'resize-windows': ['resizeWindows', 'boolean'],
@@ -180,8 +183,9 @@ function cssUrl(path) {
 // The keyboard
 // ---------------------------------------------------------------------------
 class SwipeBoard {
-    constructor(engine, settings, extPath) {
+    constructor(engine, settings, extPath, openPrefs) {
         this._engine = engine;
+        this._openPrefs = openPrefs;
         this._settings = settings;
         this.cfg = {};
         this._loadConfig();
@@ -232,6 +236,10 @@ class SwipeBoard {
         this._pointers = new Map();
         this._shown = false;
         this._inChrome = false;
+        this._chromeMode = null;
+        this._strut = null;
+        this._strip = null;
+        this._stripKeys = [];
     }
 
     get visible() {
@@ -295,15 +303,45 @@ class SwipeBoard {
 
     show() {
         this._refreshContext();
-        if (!this._shown) {
-            this._shown = true;
-            const lm = Main.layoutManager;
-            const add = (lm.addTopChrome ?? lm.addChrome).bind(lm);
-            add(this.actor, {affectsStruts: this.cfg.resizeWindows, affectsInputRegion: true});
-            this._inChrome = true;
-        }
+        this._shown = true;
         this.relayout();
         this.actor.show();
+    }
+
+    // In one-handed mode the keyboard doesn't span the screen, so GNOME won't
+    // treat it as a panel. An invisible full-width strip reserves the space
+    // instead (it doesn't catch touches), so windows still move up.
+    _syncChrome() {
+        const lm = Main.layoutManager;
+        const strut = this.cfg.resizeWindows && this.cfg.oneHanded;
+        const mode = `${this.cfg.resizeWindows}:${this.cfg.oneHanded}`;
+        if (this._inChrome && this._chromeMode === mode)
+            return;
+        this._removeChrome();
+        if (strut) {
+            this._strut = new St.Widget({reactive: false, opacity: 0});
+            lm.addChrome(this._strut, {affectsStruts: true, affectsInputRegion: false});
+        }
+        const add = (lm.addTopChrome ?? lm.addChrome).bind(lm);
+        add(this.actor, {
+            affectsStruts: this.cfg.resizeWindows && !this.cfg.oneHanded,
+            affectsInputRegion: true,
+        });
+        this._inChrome = true;
+        this._chromeMode = mode;
+    }
+
+    _removeChrome() {
+        const lm = Main.layoutManager;
+        if (this._inChrome) {
+            lm.removeChrome(this.actor);
+            this._inChrome = false;
+        }
+        if (this._strut) {
+            lm.removeChrome(this._strut);
+            this._strut.destroy();
+            this._strut = null;
+        }
     }
 
     hide() {
@@ -315,10 +353,7 @@ class SwipeBoard {
         this._lastSwipe = null;
         this._target = 'app';
         this.actor.hide();
-        if (this._inChrome) {
-            Main.layoutManager.removeChrome(this.actor);
-            this._inChrome = false;
-        }
+        this._removeChrome();
     }
 
     toggle() {
@@ -383,9 +418,28 @@ class SwipeBoard {
             return;
         const landscape = mon.width >= mon.height;
         const h = Math.round(mon.height * (landscape ? this.cfg.heightLandscape : this.cfg.heightPortrait));
-        this.actor.set_position(mon.x, mon.y + mon.height - h);
-        this.actor.set_size(mon.width, h);
-        this._width = mon.width;
+        let x = mon.x, w = mon.width;
+        this._strip = null;
+        this._kbX = 0;
+        this._kbW = mon.width;
+        if (this.cfg.oneHanded) {
+            const frac = landscape ? this.cfg.oneHandWidth : Math.min(0.92, this.cfg.oneHandWidth * 1.9);
+            const kbW = Math.round(mon.width * frac);
+            const stripW = Math.round(Math.max(48, Math.min(mon.width * 0.04, kbW * 0.12)));
+            const right = this.cfg.oneHandSide !== 'left';
+            w = kbW + stripW;
+            x = right ? mon.x + mon.width - w : mon.x;
+            this._kbX = right ? stripW : 0;
+            this._kbW = kbW;
+            this._strip = {x: right ? 0 : kbW, w: stripW, right};
+        }
+        if (this._shown)
+            this._syncChrome();
+        this._strut?.set_position(mon.x, mon.y + mon.height - h);
+        this._strut?.set_size(mon.width, h);
+        this.actor.set_position(x, mon.y + mon.height - h);
+        this.actor.set_size(w, h);
+        this._width = w;
         this._height = h;
         this._buildKeys();
     }
@@ -399,16 +453,17 @@ class SwipeBoard {
         this._keys = [];
         this._rows = [];
         this._suggKeys = [];
+        this._stripKeys = [];
     }
 
     // Creates the actor for a key and registers it.
-    _addKey(key, rowInfo, {fontScale = 0.4, gap = TUNING.gap} = {}) {
+    _addKey(key, rowInfo, {fontScale = 0.4, gap = TUNING.gap, iconScale = 0.32} = {}) {
         const bin = new St.Bin({style_class: `sb-key ${key.cls ?? ''}`.trim()});
         if (key.icon) {
             bin.set_child(new St.Icon({
                 icon_name: key.icon,
                 style_class: 'sb-key-icon',
-                icon_size: this._cssPx(Math.min(key.h, key.w) * 0.32, false),
+                icon_size: this._cssPx(Math.min(key.h, key.w) * iconScale, false),
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             }));
@@ -438,9 +493,10 @@ class SwipeBoard {
     _buildKeys() {
         this._clearKeys();
         const pad = TUNING.padding;
-        const unit = (this._width - 2 * pad) / 10;
+        const unit = (this._kbW - 2 * pad) / 10;
         this._unit = unit;
-        this._innerW = this._width - 2 * pad;
+        this._innerW = this._kbW - 2 * pad;
+        this._left = this._kbX + pad;
 
         const textLayer = !PANEL_LAYERS.includes(this._layer);
         let rows = textLayer ? LAYERS[this._layer] : null;
@@ -504,15 +560,33 @@ class SwipeBoard {
             this.actor.add_child(this._trail);
         }
 
+        if (this._strip)
+            this._buildStrip();
+
         this._updateShiftVisuals();
         this._renderSuggestions();
     }
 
+    // One-handed mode: a thin column on the inner side with "full width" and "switch side".
+    _buildStrip() {
+        const s = this._strip;
+        const bw = s.w;
+        const bh = Math.min(this._rowUnit * 1.4, this._height / 3);
+        const mid = this._height / 2;
+        const buttons = [
+            {type: 'onehand-full', text: '⤢', y: mid - bh - 4},
+            {type: 'onehand-swap', text: s.right ? '⇥' : '⇤', y: mid + 4},
+        ];
+        for (const b of buttons) {
+            this._stripKeys.push(this._addKey({...b, x: s.x, w: bw, h: bh, cls: 'sb-mod sb-strip'}, null,
+                {fontScale: 0.3 * Math.min(1, bw / bh * 1.6), gap: 6}));
+        }
+    }
+
     _buildKeyRow(row, y, rh) {
-        const pad = TUNING.padding;
         const unit = this._unit;
         const rowInfo = {y, h: rh, keys: []};
-        let x = pad + (row.indent ?? 0) * unit;
+        let x = this._left + (row.indent ?? 0) * unit;
         for (const token of row.keys) {
             const spec = SPECIAL[token] ?? {type: 'char', ch: token, text: token, w: 1, cls: row.cls ?? ''};
             const w = spec.w * unit;
@@ -525,11 +599,21 @@ class SwipeBoard {
     }
 
     _buildSuggestionBar(topRow) {
-        const pad = TUNING.padding;
-        const slotW = this._innerW / 3;
+        // tools on the left: settings, and (when full width) one-handed mode
+        const toolW = Math.min(this._unit * 0.8, topRow.h * 1.6);
+        let x = this._left;
+        this._addKey({type: 'settings', icon: 'emblem-system-symbolic', x, y: topRow.y, w: toolW, h: topRow.h,
+            cls: 'sb-tool'}, topRow, {gap: 4, iconScale: 0.5});
+        x += toolW;
+        if (!this.cfg.oneHanded) {
+            this._addKey({type: 'onehand', text: this.cfg.oneHandSide === 'left' ? '⇤' : '⇥', x, y: topRow.y,
+                w: toolW, h: topRow.h, cls: 'sb-tool'}, topRow, {gap: 4, fontScale: 0.5});
+            x += toolW;
+        }
+        const slotW = (this._left + this._innerW - x) / 3;
         for (let i = 0; i < 3; i++) {
             const key = this._addKey({
-                type: 'suggest', slot: i, x: pad + i * slotW, y: topRow.y, w: slotW, h: topRow.h,
+                type: 'suggest', slot: i, x: x + i * slotW, y: topRow.y, w: slotW, h: topRow.h,
                 cls: i === 1 ? 'sb-sugg sb-sugg-best' : 'sb-sugg', text: '',
             }, topRow, {fontScale: 0.42, gap: 0});
             this._suggKeys.push(key);
@@ -537,25 +621,23 @@ class SwipeBoard {
     }
 
     _buildGifQueryBar(topRow) {
-        const pad = TUNING.padding;
         const u = this._unit;
         this._gifQueryKey = this._addKey({
-            type: 'noop', x: pad, y: topRow.y, w: 8.5 * u, h: topRow.h,
+            type: 'noop', x: this._left, y: topRow.y, w: 8.5 * u, h: topRow.h,
             cls: 'sb-searchbox', text: `🔍 ${this._gifQueryText}▏`,
         }, topRow, {fontScale: 0.4});
         this._addKey({
-            type: 'gifcancel', x: pad + 8.5 * u, y: topRow.y, w: 1.5 * u, h: topRow.h,
+            type: 'gifcancel', x: this._left + 8.5 * u, y: topRow.y, w: 1.5 * u, h: topRow.h,
             cls: 'sb-mod', text: '✕',
         }, topRow, {fontScale: 0.4});
     }
 
     // A row of tabs followed by ‹ page › controls.
     _buildTabs(topRow, tabs, active, pageText) {
-        const pad = TUNING.padding;
         const navW = this._unit * 0.9;
         const infoW = this._unit * 0.9;
         const tabsW = this._innerW - 2 * navW - infoW;
-        let x = pad;
+        let x = this._left;
         const total = tabs.reduce((s, t) => s + (t.w ?? 1), 0);
         tabs.forEach((t, i) => {
             const w = tabsW * (t.w ?? 1) / total;
@@ -576,7 +658,6 @@ class SwipeBoard {
 
     // Lays items out in a grid page; returns [pageCount].
     _buildGrid(items, y, contentH, rowsN, colsN, page, makeKey) {
-        const pad = TUNING.padding;
         const perPage = rowsN * colsN;
         const pages = Math.max(1, Math.ceil(items.length / perPage));
         const cellW = this._innerW / colsN;
@@ -588,7 +669,7 @@ class SwipeBoard {
                 const item = slice[r * colsN + c];
                 if (item === undefined)
                     continue;
-                makeKey(item, {x: pad + c * cellW, y: rowInfo.y, w: cellW, h: cellH}, rowInfo);
+                makeKey(item, {x: this._left + c * cellW, y: rowInfo.y, w: cellW, h: cellH}, rowInfo);
             }
             this._rows.push(rowInfo);
         }
@@ -596,9 +677,8 @@ class SwipeBoard {
     }
 
     _buildMessage(y, contentH, text) {
-        const pad = TUNING.padding;
         const rowInfo = {y, h: contentH, keys: []};
-        this._addKey({type: 'noop', x: pad, y, w: this._innerW, h: contentH, cls: 'sb-message', text},
+        this._addKey({type: 'noop', x: this._left, y, w: this._innerW, h: contentH, cls: 'sb-message', text},
             rowInfo, {fontScale: Math.min(0.16, 44 / contentH)});
         this._rows.push(rowInfo);
     }
@@ -715,7 +795,7 @@ class SwipeBoard {
         });
         // "Powered by KLIPY" (their attribution requirement)
         const tag = new St.Label({text: 'via KLIPY', style_class: 'sb-attrib'});
-        tag.set_position(Math.round(this._width - TUNING.padding - 70), Math.round(y + contentH - 18));
+        tag.set_position(Math.round(this._left + this._innerW - 70), Math.round(y + contentH - 18));
         this.actor.add_child(tag);
         this._keys.push({type: 'deco', actor: tag, x: 0, y: 0, w: 0, h: 0});
     }
@@ -891,6 +971,8 @@ class SwipeBoard {
     // ----- hit testing -----------------------------------------------------
 
     _hit(x, y) {
+        if (this._strip && x >= this._strip.x && x < this._strip.x + this._strip.w)
+            return this._stripKeys.find(k => y >= k.y && y < k.y + k.h) ?? null;
         if (!this._rows.length)
             return null;
         let row = this._rows.find(r => y >= r.y && y < r.y + r.h);
@@ -1251,6 +1333,18 @@ class SwipeBoard {
             return;
         case 'pageprev':
             this._turnPage(-1);
+            return;
+        case 'settings':
+            this._openPrefs?.();
+            return;
+        case 'onehand':
+            this._settings.set_boolean('one-handed', true);
+            return;
+        case 'onehand-full':
+            this._settings.set_boolean('one-handed', false);
+            return;
+        case 'onehand-swap':
+            this._settings.set_string('one-handed-side', this.cfg.oneHandSide === 'left' ? 'right' : 'left');
             return;
         case 'pagenext':
             this._turnPage(1);
@@ -1788,7 +1882,13 @@ export default class SwipeBoardExtension extends Extension {
 
         this._engine = new SwipeEngine(
             GLib.build_filenamev([this.path, 'helper', 'swipeboard_helper.py']));
-        this._board = new SwipeBoard(this._engine, this._settings, this.path);
+        this._board = new SwipeBoard(this._engine, this._settings, this.path, () => {
+            try {
+                this.openPreferences();
+            } catch (e) {
+                console.warn(`[SwipeBoard] could not open settings: ${e.message}`);
+            }
+        });
         this._indicator = new Indicator(this._board);
         Main.panel.addToStatusArea(this.uuid, this._indicator);
 

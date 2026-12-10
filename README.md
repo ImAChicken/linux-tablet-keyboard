@@ -51,6 +51,10 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **Slide along the space bar** to move the cursor. **Double-tap space** for ". ".
 - **Hold backspace** to repeat. **Slide left from backspace** to delete whole words.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
+- **⚙** (top left) opens the settings.
+- **⇥** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
+  In that mode, the side strip has **⤢** to go back to full width and **⇤/⇥** to switch sides.
+  You can set the width and default side in settings.
 
 **Swipe and suggestions**
 - **Swipe** across letters to type a word. Alternatives appear in the bar above. Tap one to swap it in.

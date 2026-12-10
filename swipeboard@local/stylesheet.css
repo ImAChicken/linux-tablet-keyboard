@@ -95,3 +95,11 @@
 .sb-theme-light .sb-popup { background-color: #ffffff; }
 .sb-theme-light .sb-popup-key { color: #202124; }
 .sb-theme-light .sb-popup-key.sb-selected { background-color: #1a73e8; color: #ffffff; }
+
+/* toolbar buttons (settings, one-handed) and the one-handed side strip */
+.sb-key.sb-tool { background-color: transparent; color: #9aa0a6; border-radius: 8px; }
+.sb-key.sb-tool.sb-pressed { background-color: #3a3b3f; }
+.sb-key.sb-strip { border-radius: 12px; }
+.sb-theme-light .sb-key.sb-tool { background-color: transparent; color: #5f6368; box-shadow: none; }
+.sb-theme-light .sb-key.sb-tool.sb-pressed { background-color: #d2d5da; }
+.sb-theme-black .sb-key.sb-tool { background-color: transparent; }

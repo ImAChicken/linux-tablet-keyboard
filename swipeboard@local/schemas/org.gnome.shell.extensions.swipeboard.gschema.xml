@@ -32,6 +32,24 @@
       <summary>Colour theme</summary>
     </key>
 
+    <key name="one-handed" type="b">
+      <default>false</default>
+      <summary>One-handed mode: a compact keyboard docked to one side</summary>
+    </key>
+    <key name="one-handed-side" type="s">
+      <choices>
+        <choice value="left"/>
+        <choice value="right"/>
+      </choices>
+      <default>"right"</default>
+      <summary>Which side the one-handed keyboard docks to</summary>
+    </key>
+    <key name="one-handed-width" type="d">
+      <default>0.42</default>
+      <range min="0.25" max="0.8"/>
+      <summary>Width of the one-handed keyboard (share of screen width, landscape)</summary>
+    </key>
+
     <!-- Behaviour -->
     <key name="auto-show" type="b">
       <default>true</default>

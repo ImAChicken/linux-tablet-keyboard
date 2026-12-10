@@ -25,6 +25,15 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         look.add(this._switch(s, 'key-preview', 'Key preview', 'Show a bubble above keys as you press them'));
         look.add(this._switch(s, 'show-swipe-trail', 'Swipe trail', 'Draw a line under your finger while swiping'));
 
+        const oneHand = new Adw.PreferencesGroup({
+            title: 'One-handed mode',
+            description: 'A compact keyboard docked to one side, for swiping with one hand. Toggle it with ⇥ on the keyboard.',
+        });
+        kb.add(oneHand);
+        oneHand.add(this._switch(s, 'one-handed', 'One-handed mode', 'Use the compact docked keyboard'));
+        oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
+        oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen width in landscape', 25, 80));
+
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
         kb.add(behave);
         behave.add(this._switch(s, 'auto-show', 'Pop up automatically', 'When you tap a text field with your finger'));
