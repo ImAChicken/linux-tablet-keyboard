@@ -69,8 +69,9 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   **Super** is different: tap it to open the Activities overview (the keyboard stays up so you can search),
   or hold it to latch it for shortcuts like Super+→.
   The same keys are on the side panel's **F+NUM** tab in one-handed mode.
-- **The space beside the one-handed keyboard** has tabs: **?123** (digits, punctuation, brackets,
-  Tab and arrows), **F+NUM** (F-keys, navigation, modifiers and a number pad), **☺** (full emoji picker),
+- **The space beside the one-handed keyboard** has tabs: **?123** (digits, punctuation, brackets, arrows,
+  and a column of **Ctrl · Alt · Super · Shift · Tab** on its left edge. Those modifiers work like real keys:
+  hold Ctrl and tap C, on either keypad. Tap Super on its own to open the overview), **F+NUM** (F-keys, navigation, modifiers and a number pad), **☺** (full emoji picker),
   **:3** (emoticons), **GIF** (GIF search) and **📋** (Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it).
   Copied text is kept in memory only, and copies that a password manager marks as secret are skipped.
 

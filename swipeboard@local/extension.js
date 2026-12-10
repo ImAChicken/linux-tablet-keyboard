@@ -112,6 +112,12 @@ const SPECIAL = {
     DOWN:     {type: 'keyval', key: 'Down', w: 1, text: '↓', cls: 'sb-mod'},
     LEFT:     {type: 'keyval', key: 'Left', w: 1, text: '←', cls: 'sb-mod'},
     RIGHT:    {type: 'keyval', key: 'Right', w: 1, text: '→', cls: 'sb-mod'},
+    // hold-to-use modifiers: down while your finger is on them, like a real key
+    H_CTRL:   {type: 'holdmod', key: 'Control_L', text: 'Ctrl', cls: 'sb-mod', small: true},
+    H_ALT:    {type: 'holdmod', key: 'Alt_L', text: 'Alt', cls: 'sb-mod', small: true},
+    H_SUPER:  {type: 'holdmod', key: 'Super_L', text: 'Super', cls: 'sb-mod', small: true},
+    H_SHIFT:  {type: 'holdmod', key: 'Shift_L', text: 'Shift', cls: 'sb-mod', small: true},
+    H_TAB:    {type: 'keyval', key: 'Tab', text: 'Tab', cls: 'sb-mod', small: true},
     // sticky modifiers: tap = next key only, double-tap = locked
     M_SHIFT:  {type: 'mod', key: 'Shift_L', w: 2.5, text: 'Shift', cls: 'sb-mod', small: true},
     M_CTRL:   {type: 'mod', key: 'Control_L', w: 2.5, text: 'Ctrl', cls: 'sb-mod', small: true},
@@ -765,12 +771,21 @@ class SwipeBoard {
             {keys: [...'@#$_&-+()/']},
             {keys: [...'%*"\':;!?=~']},
             {keys: [...'<>[]{}\\|`^']},
-            {keys: ['TAB15', '€', '£', '…', '•', 'LEFT', 'RIGHT', 'BKSP25']},
+            {keys: ['€', '£', '¥', '…', '•', '°', 'LEFT', 'RIGHT', 'BKSP2']},
         ];
-        // don't let keys get absurdly wide on a big panel
-        const kw = Math.min(w, h / rows.length * 1.6 * 10);
         const rh = h / rows.length;
-        this._inSideRegion(x + (w - kw) / 2, kw, () => {
+
+        // Left edge: Ctrl / Alt / Super / Shift (held like real keys) and Tab.
+        const colW = Math.min(w * 0.14, rh * 2.2);
+        ['H_CTRL', 'H_ALT', 'H_SUPER', 'H_SHIFT', 'H_TAB'].forEach((t, i) => {
+            this._addSideKey({...SPECIAL[t], x, y: y + i * rh, w: colW, h: rh}, {fontScale: 0.28});
+        });
+
+        // Symbols to the right; don't let keys get absurdly wide on a big panel.
+        const restX = x + colW + 8;
+        const restW = w - colW - 8;
+        const kw = Math.min(restW, rh * 1.6 * 10);
+        this._inSideRegion(restX + (restW - kw) / 2, kw, () => {
             rows.forEach((row, i) => this._buildKeyRow(row, y + i * rh, rh));
         });
     }
@@ -1451,6 +1466,19 @@ class SwipeBoard {
         if (key.type === 'char')
             this._showPreview(p);
 
+        // Held modifier: down now, up when the finger lifts.
+        if (key.type === 'holdmod') {
+            const kv = keyvalOf(key.key);
+            p.mode = 'holdmod';
+            p.keyCount = this._keyCount ?? 0;
+            p.downAt = nowMs();
+            if (!this._mods.has(kv)) {
+                this._mods.set(kv, 'held');
+                this._modKey(kv, true);
+            }
+            return;
+        }
+
         // Super: tap opens the overview, hold latches it for shortcuts (Super+→ …).
         if (key.type === 'mod' && key.key === 'Super_L') {
             p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.cfg.longPressMs, () => {
@@ -1585,6 +1613,9 @@ class SwipeBoard {
         case 'page':
             this._turnPage(x < p.startX ? 1 : -1, !!p.key.side);
             break;
+        case 'holdmod':
+            this._releaseHeld(p);
+            break;
         case 'cursor':
         case 'repeat':
         case 'worddel':
@@ -1606,10 +1637,28 @@ class SwipeBoard {
         p.key.actor?.remove_style_class_name('sb-pressed');
         if (p.mode === 'swipe')
             this._setTrail(null);
+        if (p.mode === 'holdmod')
+            this._releaseHeld(p, false);
+    }
+
+    _releaseHeld(p, allowTap = true) {
+        const kv = keyvalOf(p.key.key);
+        if (this._mods.get(kv) === 'held') {
+            this._mods.delete(kv);
+            this._modKey(kv, false);
+        }
+        // Super tapped on its own (no other key while held): open the overview.
+        if (allowTap && p.key.key === 'Super_L' && (this._keyCount ?? 0) === p.keyCount &&
+            nowMs() - p.downAt < 500) {
+            this._holdOpen(2000);
+            Main.overview.toggle();
+        }
     }
 
     _cancelAll() {
         for (const p of this._pointers.values()) {
+            if (p.mode === 'holdmod')
+                this._releaseHeld(p, false);
             this._clearTimer(p);
             this._closePopup(p);
             this._hidePreview(p);
@@ -1939,6 +1988,7 @@ class SwipeBoard {
     _sendKeyval(keyval) {
         if (!this._vdev)
             return;
+        this._keyCount = (this._keyCount ?? 0) + 1;
         this._vdev.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
         this._vdev.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
         if (this._mods.size)
