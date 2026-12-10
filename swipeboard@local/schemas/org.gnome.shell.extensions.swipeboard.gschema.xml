@@ -54,6 +54,8 @@
       <choices>
         <choice value="numpad"/>
         <choice value="emoji"/>
+        <choice value="emoticon"/>
+        <choice value="gif"/>
         <choice value="clipboard"/>
       </choices>
       <default>"emoji"</default>
@@ -84,6 +86,10 @@
     <key name="key-preview" type="b">
       <default>true</default>
       <summary>Show a bubble above keys as they are pressed</summary>
+    </key>
+    <key name="long-press-symbols" type="b">
+      <default>true</default>
+      <summary>Hold letter keys for symbols (Gboard layout), shown in each key's corner</summary>
     </key>
     <key name="long-press-ms" type="i">
       <default>380</default>

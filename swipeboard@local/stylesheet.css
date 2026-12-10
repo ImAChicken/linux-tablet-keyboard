@@ -108,3 +108,7 @@
 .sb-key.sb-clip { background-color: #2b2c30; color: #c4c7c5; border-radius: 8px; padding: 0 12px; }
 .sb-theme-black .sb-key.sb-clip { background-color: #111113; }
 .sb-theme-light .sb-key.sb-clip { background-color: #ffffff; color: #3c4043; }
+
+/* long-press symbol shown in the corner of letter keys */
+.sb-hint { color: rgba(232, 234, 237, 0.55); }
+.sb-theme-light .sb-hint { color: rgba(32, 33, 36, 0.5); }

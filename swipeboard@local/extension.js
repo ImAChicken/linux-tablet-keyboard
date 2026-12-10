@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import IBus from 'gi://IBus';
 import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -56,6 +57,7 @@ const SETTINGS = {
     'double-space-period': ['doubleSpacePeriod', 'boolean'],
     'key-preview': ['keyPreview', 'boolean'],
     'long-press-ms': ['longPressMs', 'int'],
+    'long-press-symbols': ['longPressSymbols', 'boolean'],
     'show-swipe-trail': ['showSwipeTrail', 'boolean'],
     'word-completions': ['wordCompletions', 'boolean'],
     'next-word': ['nextWord', 'boolean'],
@@ -135,6 +137,12 @@ const LONG_PRESS = {
     '!': [...'¡'],
 };
 const TOP_ROW_DIGITS = {q: '1', w: '2', e: '3', r: '4', t: '5', y: '6', u: '7', i: '8', o: '9', p: '0'};
+// Gboard's "long press for symbols" layout (top row shows digits instead when there's no number row).
+const GBOARD_SYMBOLS = {
+    q: '%', w: '^', e: '~', r: '|', t: '[', y: ']', u: '<', i: '>', o: '{', p: '}',
+    a: '@', s: '#', d: '&', f: '*', g: '-', h: '+', j: '=', k: '(', l: ')',
+    z: '_', x: '$', c: '"', v: '\'', b: ':', n: ';', m: '/',
+};
 
 const SKIN_TONES = ['\u{1F3FB}', '\u{1F3FC}', '\u{1F3FD}', '\u{1F3FE}', '\u{1F3FF}'];
 const GIF_CHIPS = ['Trending', 'lol', 'yes', 'no', 'sad', 'love', 'wow'];
@@ -162,12 +170,15 @@ function matchCase(word, typed) {
     return word;
 }
 
+const SKIN_RE = /[\u{1F3FB}-\u{1F3FF}]/gu;
+const baseEmoji = e => e.replace(SKIN_RE, '');
+
 function skinVariants(emoji) {
-    const cps = [...emoji];
+    const cps = [...baseEmoji(emoji)];
     let rest = cps.slice(1);
     if (rest[0] === '️')
         rest = rest.slice(1);
-    return [emoji, ...SKIN_TONES.map(t => cps[0] + t + rest.join(''))];
+    return [cps.join(''), ...SKIN_TONES.map(t => cps[0] + t + rest.join(''))];
 }
 
 function loadJson(path) {
@@ -197,6 +208,13 @@ class SwipeBoard {
         this._settingsId = settings.connect('changed', (_s, key) => this._onSettingChanged(key));
 
         this._emoji = loadJson(GLib.build_filenamev([extPath, 'data', 'emoji.json']));
+        this._skinEmoji = new Set();
+        for (const c of this._emoji) {
+            for (const e of c.emojis) {
+                if (e[2])
+                    this._skinEmoji.add(e[0]);
+            }
+        }
         this._emoticons = loadJson(GLib.build_filenamev([extPath, 'data', 'emoticons.json']));
 
         this.actor = new St.Widget({
@@ -239,6 +257,8 @@ class SwipeBoard {
 
         this._emojiView = {cat: -1, page: 0};       // -1 = recents
         this._sideEmojiView = {cat: -1, page: 0};
+        this._sideEmoteView = {cat: -1, page: 0};
+        this._gifFromSide = false;
         this._emoteView = {cat: -1, page: 0};       // -1 = my emoticons
         this._gif = {query: '', items: [], apiPage: 0, hasNext: false, loading: false, error: '', page: 0, seq: 0};
         this._gifQueryText = '';
@@ -378,9 +398,11 @@ class SwipeBoard {
     // Look at the focused text field: what kind of input it wants and
     // whether we're at the start of a sentence.
     _refreshContext() {
+        // GNOME keeps the field's purpose and hints as IBus values (see
+        // js/misc/inputMethod.js), not Clutter ones.
         const im = Main.inputMethod;
-        const P = Clutter.InputContentPurpose ?? {};
-        const H = Clutter.InputContentHintFlags ?? {};
+        const P = IBus.InputPurpose;
+        const H = IBus.InputHints;
         let purpose, hints = 0;
         try {
             purpose = im?._purpose;
@@ -391,9 +413,8 @@ class SwipeBoard {
             P.PASSWORD, P.PIN, P.TERMINAL].filter(v => v !== undefined);
         const numericPurposes = [P.DIGITS, P.NUMBER, P.PHONE].filter(v => v !== undefined);
         const secretPurposes = [P.PASSWORD, P.PIN].filter(v => v !== undefined);
-        const secretHints = (H.SENSITIVE_DATA ?? 0) | (H.HIDDEN_TEXT ?? 0);
 
-        this._sensitive = secretPurposes.includes(purpose) || !!(hints & secretHints);
+        this._sensitive = secretPurposes.includes(purpose) || !!(hints & (H.PRIVATE ?? 0));
         this._autoCap = this.cfg.autoCapitalize && !noCapPurposes.includes(purpose);
         if (this._target === 'app' && !PANEL_LAYERS.includes(this._layer))
             this._layer = numericPurposes.includes(purpose) ? 'sym1' : 'letters';
@@ -605,7 +626,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['numpad', 'emoji', 'clipboard'].includes(p) ? p : 'emoji';
+        return ['numpad', 'emoji', 'emoticon', 'gif', 'clipboard'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -615,7 +636,7 @@ class SwipeBoard {
         const topH = this._rowUnit * TUNING.suggestionRowWeight;
         const panel = this._sidePanel();
 
-        const tabs = [['numpad', '123'], ['emoji', '☺  Emoji'], ['clipboard', '📋  Clipboard']];
+        const tabs = [['numpad', '123'], ['emoji', '☺'], ['emoticon', ':3'], ['gif', 'GIF'], ['clipboard', '📋']];
         const tabW = sw / tabs.length;
         tabs.forEach(([value, text], i) => {
             this._addSideKey({type: 'sidetab', panel: value, text, x: sx + i * tabW, y: pad, w: tabW, h: topH,
@@ -629,7 +650,7 @@ class SwipeBoard {
         else if (panel === 'clipboard')
             this._buildClipboard(sx, y, sw, contentH);
         else
-            this._buildSideEmoji(sx, y, sw, contentH);
+            this._buildSidePage(panel, sx, y, sw, contentH);
     }
 
     // Runs a page builder inside the side panel's area and claims the keys it makes.
@@ -652,11 +673,18 @@ class SwipeBoard {
         }
     }
 
-    _buildSideEmoji(x, y, w, h) {
+    // Emoji, emoticon or GIF page inside the side panel (with its own tab row).
+    _buildSidePage(kind, x, y, w, h) {
         const tabsH = this._rowUnit * TUNING.suggestionRowWeight;
-        this._sideEmojiGeom = {contentH: h - tabsH, innerW: w};
+        this._sideGeom = {contentH: h - tabsH, innerW: w};
+        const top = {y, h: tabsH, keys: []};
         this._inSideRegion(x, w, () => {
-            this._buildEmojiPanel({y, h: tabsH, keys: []}, y + tabsH, h - tabsH, this._sideEmojiView);
+            if (kind === 'emoji')
+                this._buildEmojiPanel(top, y + tabsH, h - tabsH, this._sideEmojiView);
+            else if (kind === 'emoticon')
+                this._buildEmoticonPanel(top, y + tabsH, h - tabsH, this._sideEmoteView);
+            else
+                this._buildGifPanel(top, y + tabsH, h - tabsH);
         });
     }
 
@@ -733,7 +761,18 @@ class SwipeBoard {
             const spec = SPECIAL[token] ?? {type: 'char', ch: token, text: token, w: 1, cls: row.cls ?? ''};
             const w = spec.w * unit;
             const scale = spec.small ? 0.26 : spec.cls === 'sb-num' ? 0.36 : 0.4;
-            this._addKey({...spec, x, y, w, h: rh}, rowInfo, {fontScale: scale});
+            const key = this._addKey({...spec, x, y, w, h: rh}, rowInfo, {fontScale: scale});
+            const hint = this._symbolHint(key);
+            if (hint) {
+                const label = new St.Label({
+                    text: hint,
+                    style_class: 'sb-hint',
+                    style: `font-size: ${this._cssPx(rh * 0.2)}px;`,
+                });
+                label.set_position(Math.round(x + w - TUNING.gap / 2 - rh * 0.24), Math.round(y + TUNING.gap / 2 + rh * 0.04));
+                this.actor.add_child(label);
+                this._keys.push({type: 'deco', actor: label, x: 0, y: 0, w: 0, h: 0});
+            }
             x += w;
         }
         this._rows.push(rowInfo);
@@ -833,7 +872,7 @@ class SwipeBoard {
 
     _emojiItems(cat) {
         if (cat < 0)
-            return this._recentEmoji().map(e => [e, '', 0]);
+            return this._recentEmoji().map(e => [e, '', this._skinEmoji.has(baseEmoji(e)) ? 1 : 0]);
         return this._emoji[cat]?.emojis ?? [];
     }
 
@@ -870,12 +909,16 @@ class SwipeBoard {
         return this._emoticons[cat]?.items ?? [];
     }
 
-    _buildEmoticonPanel(topRow, y, contentH) {
-        const v = this._emoteView;
+    _emoteGrid(contentH, innerW = this._innerW) {
+        const rowsN = Math.max(2, Math.round(contentH / (this._rowUnit * 0.95)));
+        const colsN = Math.max(2, Math.floor(innerW / (this._rowUnit * 2.6)));
+        return [rowsN, colsN];
+    }
+
+    _buildEmoticonPanel(topRow, y, contentH, v = this._emoteView) {
         if (v.cat < 0 && this.cfg.customEmoticons.length === 0)
             v.cat = 0;
-        const rowsN = Math.max(3, Math.round(contentH / (this._rowUnit * 0.95)));
-        const colsN = Math.max(3, Math.floor(this._innerW / (this._rowUnit * 2.6)));
+        const [rowsN, colsN] = this._emoteGrid(contentH);
         const items = this._emoteItems(v.cat);
         const pages = Math.max(1, Math.ceil(items.length / (rowsN * colsN)));
         v.page = Math.min(v.page, pages - 1);
@@ -896,10 +939,10 @@ class SwipeBoard {
 
     // ----- GIF page --------------------------------------------------------
 
-    _gifGrid(contentH) {
+    _gifGrid(contentH, innerW = this._innerW) {
         const rowsN = 2;
         const cellH = contentH / rowsN;
-        const colsN = Math.max(2, Math.floor(this._innerW / (cellH * 1.35)));
+        const colsN = Math.max(2, Math.floor(innerW / (cellH * 1.35)));
         return [rowsN, colsN];
     }
 
@@ -985,7 +1028,7 @@ class SwipeBoard {
                 if (!g.items.length)
                     g.error = 'No GIFs found';
             }
-            if (this._shown && this._layer === 'gif')
+            if (this._shown && (this._layer === 'gif' || this._side && this._sidePanel() === 'gif'))
                 this._buildKeys();
         });
         if (!ok) {
@@ -1017,18 +1060,16 @@ class SwipeBoard {
     // ----- page turning (emoji / emoticon / GIF) ---------------------------
 
     _turnPage(dir, side = false) {
-        const layer = side ? 'emoji' : this._layer;
+        const layer = side ? this._sidePanel() : this._layer;
+        const contentH = side ? this._sideGeom.contentH : this._contentHeight();
+        const innerW = side ? this._sideGeom.innerW : this._innerW;
         if (layer === 'emoji' || layer === 'emoticon') {
-            const v = side ? this._sideEmojiView : layer === 'emoji' ? this._emojiView : this._emoteView;
+            const v = layer === 'emoji'
+                ? side ? this._sideEmojiView : this._emojiView
+                : side ? this._sideEmoteView : this._emoteView;
             const cats = layer === 'emoji' ? this._emoji.length : this._emoticons.length;
-            const contentH = side ? this._sideEmojiGeom.contentH : this._contentHeight();
-            let rowsN, colsN;
-            if (layer === 'emoji') {
-                [rowsN, colsN] = this._emojiGrid(contentH, side ? this._sideEmojiGeom.innerW : this._innerW);
-            } else {
-                rowsN = Math.max(3, Math.round(contentH / (this._rowUnit * 0.95)));
-                colsN = Math.max(3, Math.floor(this._innerW / (this._rowUnit * 2.6)));
-            }
+            const [rowsN, colsN] = layer === 'emoji'
+                ? this._emojiGrid(contentH, innerW) : this._emoteGrid(contentH, innerW);
             const count = cat => (layer === 'emoji' ? this._emojiItems(cat) : this._emoteItems(cat)).length;
             const pagesOf = cat => Math.max(1, Math.ceil(count(cat) / (rowsN * colsN)));
             v.page += dir;
@@ -1053,7 +1094,7 @@ class SwipeBoard {
             }
         } else if (layer === 'gif') {
             const g = this._gif;
-            const [rowsN, colsN] = this._gifGrid(this._contentHeight());
+            const [rowsN, colsN] = this._gifGrid(contentH, innerW);
             const perPage = rowsN * colsN;
             const loaded = Math.max(1, Math.ceil(g.items.length / perPage));
             const next = g.page + dir;
@@ -1224,13 +1265,23 @@ class SwipeBoard {
         if (key.type !== 'char')
             return null;
         let chars = LONG_PRESS[key.ch] ?? [];
-        if (!this.cfg.numberRow && this._layer === 'letters' && TOP_ROW_DIGITS[key.ch])
-            chars = [TOP_ROW_DIGITS[key.ch], ...chars];
+        const hint = this._symbolHint(key);
+        if (hint)
+            chars = [hint, ...chars.filter(c => c !== hint)];
         if (!chars.length)
             return null;
         if (this._shift !== 'off')
             chars = chars.map(c => (isLetter(c) ? c.toUpperCase() : c));
         return chars;
+    }
+
+    // The symbol a held key types (shown small in the key's corner).
+    _symbolHint(key) {
+        if (key.type !== 'char' || this._layer !== 'letters' || key.side)
+            return null;
+        if (!this.cfg.numberRow && TOP_ROW_DIGITS[key.ch])
+            return TOP_ROW_DIGITS[key.ch];
+        return this.cfg.longPressSymbols ? GBOARD_SYMBOLS[key.ch] ?? null : null;
     }
 
     _press(id, x, y, t) {
@@ -1482,8 +1533,10 @@ class SwipeBoard {
             this._insertGif(key.item);
             return;
         case 'tab':
-            if (key.side)
+            if (key.side && this._sidePanel() === 'emoji')
                 this._sideEmojiView = {cat: key.cat, page: 0};
+            else if (key.side)
+                this._sideEmoteView = {cat: key.cat, page: 0};
             else if (this._layer === 'emoji')
                 this._emojiView = {cat: key.cat, page: 0};
             else
@@ -1521,12 +1574,13 @@ class SwipeBoard {
         case 'gifsearch':
             this._target = 'gifquery';
             this._gifQueryText = '';
+            this._gifFromSide = !!key.side;
             this._layer = 'letters';
             this._buildKeys();
             return;
         case 'gifcancel':
             this._target = 'app';
-            this._layer = 'gif';
+            this._layer = this._gifFromSide ? 'letters' : 'gif';
             this._buildKeys();
             return;
         }
@@ -1555,7 +1609,7 @@ class SwipeBoard {
         case 'enter':
             if (this._target === 'gifquery') {
                 this._target = 'app';
-                this._layer = 'gif';
+                this._layer = this._gifFromSide ? 'letters' : 'gif';
                 this._loadGifs(this._gifQueryText.trim(), false);
                 this._buildKeys();
                 break;
@@ -1603,8 +1657,7 @@ class SwipeBoard {
         if (this.cfg.doubleSpacePeriod && this._lastSpace && now - this._lastSpace < TUNING.doubleSpaceMs &&
             /[\p{L}\p{N}] $/u.test(this._history)) {
             // double space -> ". "
-            this._deleteBefore(1);
-            this._commit('. ');
+            this._replaceBefore(1, '. ');
             this._lastSpace = 0;
         } else {
             this._commit(' ');
@@ -1667,19 +1720,26 @@ class SwipeBoard {
         this._history = (this._history + text).slice(-64);
     }
 
-    _deleteBefore(n) {
+    // Replaces the last n characters with `text`. Done with real key presses
+    // (backspace, then the characters) so it works in every app and stays in
+    // order: the input-method delete call is unreliable on some GNOME versions,
+    // and mixing it with key presses can reorder.
+    _replaceBefore(n, text = '') {
         if (this._target === 'gifquery') {
-            this._gifQueryText = [...this._gifQueryText].slice(0, -n).join('');
+            this._gifQueryText = [...this._gifQueryText].slice(0, n ? -n : undefined).join('') + text;
             this._updateGifQueryBar();
             return;
         }
-        if (this._hasImFocus()) {
-            Main.inputMethod.delete_surrounding(-n, n);
-        } else {
-            for (let i = 0; i < n; i++)
-                this._sendKeyval(Clutter.KEY_BackSpace);
-        }
-        this._history = this._history.slice(0, -n);
+        for (let i = 0; i < n; i++)
+            this._sendKeyval(Clutter.KEY_BackSpace);
+        for (const ch of text)
+            this._sendKeyval(ch === '\n' ? Clutter.KEY_Return : Clutter.unicode_to_keysym(ch.codePointAt(0)));
+        const hist = [...this._history];
+        this._history = (hist.slice(0, n ? -n : undefined).join('') + text).slice(-64);
+    }
+
+    _deleteBefore(n) {
+        this._replaceBefore(n, '');
     }
 
     _sendKeyval(keyval) {
@@ -1819,8 +1879,23 @@ class SwipeBoard {
     // Safety check before deleting text: if the app tells us what's before
     // the cursor, make sure it really ends with what we're about to replace.
     _contextMatches(str) {
-        const before = this._textBefore();
-        return before === null || before.endsWith(str);
+        let text, cursor;
+        try {
+            text = Main.inputMethod?._surroundingText;
+            cursor = Main.inputMethod?._surroundingTextCursor;
+        } catch (e) {}
+        if (typeof text !== 'string' || !text.length)
+            return true;
+        if (typeof cursor !== 'number')
+            cursor = text.length;
+        // The cursor may be counted in characters or in UTF-8 bytes; accept either.
+        const byChars = text.slice(0, cursor);
+        const byBytes = new TextDecoder().decode(new TextEncoder().encode(text).slice(0, cursor));
+        if (byChars.endsWith(str) || byBytes.endsWith(str))
+            return true;
+        console.log(`[SwipeBoard] cursor context mismatch: wanted …${JSON.stringify(str)}, ` +
+            `app has …${JSON.stringify(byChars.slice(-20))}`);
+        return false;
     }
 
     _learnCurrentWord() {
@@ -1988,8 +2063,7 @@ class SwipeBoard {
                 this._clearSuggestions();
                 return;
             }
-            this._deleteBefore([...current].length);
-            this._commit(word);
+            this._replaceBefore([...current].length, word);
             this._lastSwipe = {word};
             const others = s.slotWords.filter(w => w && w !== word);
             this._setSuggestions('swipe', [word, ...others]);
@@ -1998,22 +2072,23 @@ class SwipeBoard {
                 this._clearSuggestions();
                 return;
             }
-            const prev = this._prevWord(true);
-            this._deleteBefore([...s.prefix].length);
-            this._commitWord(word, prev);
+            this._commitWord(word, this._prevWord(true), [...s.prefix].length);
         } else if (s.kind === 'predict') {
-            this._commitWord(word, this._prevWord(false));
+            this._commitWord(word, this._prevWord(false), 0);
         }
     }
 
     // Types a chosen word plus a space. It must go to the app as ONE commit:
     // GNOME merges commits sent back-to-back, so "word" then " " would
     // arrive as just " ".
-    _commitWord(word, prev) {
+    _commitWord(word, prev, replaceN) {
         if (this.cfg.learnWords && !this._sensitive)
             this._engine?.send({type: 'learn', word, prev});
         this._lastSwipe = null;
-        this._commit(`${word} `);
+        if (replaceN)
+            this._replaceBefore(replaceN, `${word} `);
+        else
+            this._commit(`${word} `);
         if (this._shift === 'once')
             this._setShift('off');
         this._requestPredictions();

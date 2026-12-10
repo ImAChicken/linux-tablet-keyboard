@@ -34,7 +34,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
         oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
         oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
-            ['emoji', 'Emoji'], ['numpad', 'Number pad'], ['clipboard', 'Clipboard'],
+            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['gif', 'GIFs'], ['numpad', 'Number pad'], ['clipboard', 'Clipboard'],
         ]));
 
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
@@ -44,6 +44,8 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         behave.add(this._switch(s, 'resize-windows', 'Push windows up', 'Instead of covering the bottom of the screen'));
         behave.add(this._switch(s, 'auto-capitalize', 'Auto-capitalisation', 'Capital letter at the start of sentences'));
         behave.add(this._switch(s, 'double-space-period', 'Double-space full stop', 'Tap space twice to type ". "'));
+        behave.add(this._switch(s, 'long-press-symbols', 'Hold keys for symbols',
+            'Gboard layout: hold a for @, s for #, m for / … (shown in each key\'s corner)'));
         const lp = new Adw.SpinRow({
             title: 'Long-press delay',
             subtitle: 'Milliseconds before accents appear',
