@@ -27,7 +27,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
 
         const oneHand = new Adw.PreferencesGroup({
             title: 'One-handed mode',
-            description: 'A compact keyboard docked to one side, for swiping with one hand. Toggle it with ⇥ on the keyboard.',
+            description: 'A compact keyboard docked to one side, for swiping with one hand. Toggle it with ◨ at the top left of the keyboard.',
         });
         kb.add(oneHand);
         oneHand.add(this._switch(s, 'one-handed', 'One-handed mode', 'Use the compact docked keyboard'));

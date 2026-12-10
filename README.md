@@ -55,9 +55,14 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **Hold backspace** to delete. After about a second it speeds up to whole words. **Slide left from backspace** also deletes whole words.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
 - **⚙** (top left) opens the settings.
-- **⇥** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
-  It's the same physical size in landscape and portrait. In that mode, the side strip has **⤢** to go
-  back to full width and **⇤/⇥** to switch sides. Set the width (default 25%) and side in settings.
+- **◨** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
+  It's the same physical size in landscape and portrait. In one-handed mode the top-left buttons are
+  **⇄** (switch sides) and **▭** (back to full width). Set the width (default 25%) and side in settings.
+- **Tab** sits at the left end of the A row, like on a laptop.
+- **?123 → Fn** opens the laptop-keys page: F1–F12, Esc, Ins/Del, Home/End, PgUp/PgDn, PrtSc, Menu,
+  Caps Lock, arrows and sticky **Shift / Ctrl / Super / Alt**. Tap a modifier, then a key, to send a
+  shortcut (Ctrl then C = copy). Double-tap a modifier to lock it on, and tap again to release.
+  The same keys are on the side panel's **123** tab in one-handed mode.
 - **The space beside the one-handed keyboard** has tabs: **123** (number pad), **☺** (full emoji picker),
   **:3** (emoticons), **GIF** (GIF search) and **📋** (the last 12 things you copied; tap to paste).
   Copied text is kept in memory only, and copies that a password manager marks as secret are skipped.

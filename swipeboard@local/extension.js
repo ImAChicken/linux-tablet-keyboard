@@ -87,19 +87,59 @@ const SPECIAL = {
     SPACE:    {type: 'space', w: 3,   text: '', cls: ''},
     SPACE_P:  {type: 'space', w: 2.5, text: '', cls: ''},
     ENTER:    {type: 'enter', w: 1.5, text: '⏎', cls: 'sb-enter'},
+    ENTER25:  {type: 'enter', w: 2.5, text: '⏎', cls: 'sb-enter'},
+    SPACE2:   {type: 'space', w: 2,   text: '', cls: ''},
+    SPACE35:  {type: 'space', w: 3.5, text: '', cls: ''},
+    FN:       {type: 'layer', to: 'keys', w: 1, text: 'Fn', cls: 'sb-mod', small: true},
+    SYM_K:    {type: 'layer', to: 'sym1', w: 1.5, text: '?123', cls: 'sb-mod', small: true},
+
+    // laptop keys
+    TAB:      {type: 'keyval', key: 'Tab', w: 1, text: 'Tab', cls: 'sb-mod', small: true},
+    TAB15:    {type: 'keyval', key: 'Tab', w: 1.5, text: 'Tab', cls: 'sb-mod', small: true},
+    ESC:      {type: 'keyval', key: 'Escape', w: 1, text: 'Esc', cls: 'sb-mod', small: true},
+    INS:      {type: 'keyval', key: 'Insert', w: 1, text: 'Ins', cls: 'sb-mod', small: true},
+    DEL:      {type: 'keyval', key: 'Delete', w: 1, text: 'Del', cls: 'sb-mod', small: true},
+    HOME:     {type: 'keyval', key: 'Home', w: 1, text: 'Home', cls: 'sb-mod', small: true},
+    END:      {type: 'keyval', key: 'End', w: 1, text: 'End', cls: 'sb-mod', small: true},
+    PGUP:     {type: 'keyval', key: 'Page_Up', w: 1, text: 'PgUp', cls: 'sb-mod', small: true},
+    PGDN:     {type: 'keyval', key: 'Page_Down', w: 1, text: 'PgDn', cls: 'sb-mod', small: true},
+    PRTSC:    {type: 'keyval', key: 'Print', w: 1, text: 'PrtSc', cls: 'sb-mod', small: true},
+    MENU:     {type: 'keyval', key: 'Menu', w: 1, text: 'Menu', cls: 'sb-mod', small: true},
+    CAPS15:   {type: 'keyval', key: 'Caps_Lock', w: 1.5, text: 'Caps', cls: 'sb-mod', small: true},
+    UP:       {type: 'keyval', key: 'Up', w: 1, text: '↑', cls: 'sb-mod'},
+    DOWN:     {type: 'keyval', key: 'Down', w: 1, text: '↓', cls: 'sb-mod'},
+    LEFT:     {type: 'keyval', key: 'Left', w: 1, text: '←', cls: 'sb-mod'},
+    RIGHT:    {type: 'keyval', key: 'Right', w: 1, text: '→', cls: 'sb-mod'},
+    // sticky modifiers: tap = next key only, double-tap = locked
+    M_SHIFT:  {type: 'mod', key: 'Shift_L', w: 2.5, text: 'Shift', cls: 'sb-mod', small: true},
+    M_CTRL:   {type: 'mod', key: 'Control_L', w: 2.5, text: 'Ctrl', cls: 'sb-mod', small: true},
+    M_SUPER:  {type: 'mod', key: 'Super_L', w: 2.5, text: 'Super', cls: 'sb-mod', small: true},
+    M_ALT:    {type: 'mod', key: 'Alt_L', w: 2.5, text: 'Alt', cls: 'sb-mod', small: true},
 };
+for (let i = 1; i <= 12; i++)
+    SPECIAL[`F${i}`] = {type: 'keyval', key: `F${i}`, w: 1, text: `F${i}`, cls: 'sb-mod', small: true};
+
+const keyvalOf = name => Clutter[`KEY_${name}`];
 
 const BOTTOM_LETTERS = ['SYM', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
-const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
+const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', 'FN', ',', 'SPACE2', '.', 'HIDE', 'ENTER'];
 const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_GIF', 'SPACE_P', 'HIDE', 'BKSP2'];
 
 const LAYERS = {
     letters: [
         {keys: [...'1234567890'], weight: 0.8, cls: 'sb-num', numberRow: true},
         {keys: [...'qwertyuiop']},
-        {keys: [...'asdfghjkl'], indent: 0.5},
+        {keys: ['TAB', ...'asdfghjkl']},
         {keys: ['SHIFT', ...'zxcvbnm', 'BKSP']},
         {keys: BOTTOM_LETTERS},
+    ],
+    // Fn page: function keys, navigation and sticky modifiers
+    keys: [
+        {keys: ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'], weight: 0.8, keyW: 10 / 12},
+        {keys: ['TAB15', 'HOME', 'PGUP', 'INS', 'UP', 'DEL', 'PRTSC', 'MENU', 'BKSP']},
+        {keys: ['CAPS15', 'END', 'PGDN', 'LEFT', 'DOWN', 'RIGHT', 'ESC', 'ENTER25']},
+        {keys: ['M_SHIFT', 'M_CTRL', 'M_SUPER', 'M_ALT']},
+        {keys: ['ABC', 'SYM_K', 'EMOJI', 'SPACE35', 'HIDE', 'ENTER']},
     ],
     sym1: [
         {keys: [...'1234567890'], weight: 0.8, cls: 'sb-num'},
@@ -249,6 +289,8 @@ class SwipeBoard {
         this._target = 'app';          // 'app' or 'gifquery' (typing into the GIF search box)
         this._shift = 'off';           // off | once | lock
         this._lastShiftTap = 0;
+        this._mods = new Map();          // modifier keyval -> 'once' | 'lock'
+        this._modTaps = new Map();
         this._lastSpace = 0;
         this._history = '';            // what we typed since the field got focus
         this._autoCap = true;
@@ -458,19 +500,16 @@ class SwipeBoard {
             // Same physical size in landscape and portrait, so it fits your thumb either way.
             h = Math.round(shortSide * this.cfg.heightLandscape);
             const kbW = Math.round(Math.min(mon.width * 0.9, longSide * this.cfg.oneHandWidth));
-            const stripW = Math.round(Math.max(48, Math.min(longSide * 0.035, 96)));
             const right = this.cfg.oneHandSide !== 'left';
             w = mon.width;
             x = mon.x;
             this._kbW = kbW;
             if (right) {
                 this._kbX = w - kbW;
-                this._strip = {x: w - kbW - stripW, w: stripW, right};
-                this._side = {x: 0, w: w - kbW - stripW};
+                this._side = {x: 0, w: w - kbW};
             } else {
                 this._kbX = 0;
-                this._strip = {x: kbW, w: stripW, right};
-                this._side = {x: kbW + stripW, w: w - kbW - stripW};
+                this._side = {x: kbW, w: w - kbW};
             }
         }
         if (this._shown)
@@ -599,29 +638,12 @@ class SwipeBoard {
             this.actor.add_child(this._trail);
         }
 
-        if (this._strip)
-            this._buildStrip();
         if (this._side)
             this._buildSidePanel();
 
         this._updateShiftVisuals();
+        this._updateModVisuals();
         this._renderSuggestions();
-    }
-
-    // One-handed mode: a thin column on the inner side with "full width" and "switch side".
-    _buildStrip() {
-        const s = this._strip;
-        const bw = s.w;
-        const bh = Math.min(this._rowUnit * 1.4, this._height / 3);
-        const mid = this._height / 2;
-        const buttons = [
-            {type: 'onehand-full', text: '⤢', y: mid - bh - 4},
-            {type: 'onehand-swap', text: s.right ? '⇥' : '⇤', y: mid + 4},
-        ];
-        for (const b of buttons) {
-            this._stripKeys.push(this._addKey({...b, x: s.x, w: bw, h: bh, cls: 'sb-mod sb-strip'}, null,
-                {fontScale: 0.3 * Math.min(1, bw / bh * 1.6), gap: 6}));
-        }
     }
 
     // ----- one-handed side panel -------------------------------------------
@@ -654,7 +676,7 @@ class SwipeBoard {
         const y = pad + topH;
         const contentH = this._height - pad - y;
         if (panel === 'numpad')
-            this._buildNumpad(sx, y, sw, contentH);
+            this._buildSideKeys(sx, y, sw, contentH);
         else if (panel === 'clipboard')
             this._buildClipboard(sx, y, sw, contentH);
         else
@@ -663,10 +685,11 @@ class SwipeBoard {
 
     // Runs a page builder inside the side panel's area and claims the keys it makes.
     _inSideRegion(left, innerW, build) {
-        const saved = [this._left, this._innerW, this._rows];
+        const saved = [this._left, this._innerW, this._rows, this._unit];
         const start = this._keys.length;
         this._left = left;
         this._innerW = innerW;
+        this._unit = innerW / 10;
         this._rows = [];
         try {
             build();
@@ -677,7 +700,7 @@ class SwipeBoard {
                 k.side = true;
                 this._sideKeys.push(k);
             }
-            [this._left, this._innerW, this._rows] = saved;
+            [this._left, this._innerW, this._rows, this._unit] = saved;
         }
     }
 
@@ -694,6 +717,25 @@ class SwipeBoard {
             else
                 this._buildGifPanel(top, y + tabsH, h - tabsH);
         });
+    }
+
+    // 123 tab: function keys, navigation and modifiers on the left, number pad on the right.
+    _buildSideKeys(x, y, w, h) {
+        const numW = Math.min(w * 0.42, h * 1.6);
+        const keysW = w - numW - 8;
+        const rows = [
+            {keys: ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'], keyW: 10 / 6},
+            {keys: ['F7', 'F8', 'F9', 'F10', 'F11', 'F12'], keyW: 10 / 6},
+            {keys: ['ESC', 'TAB', 'INS', 'HOME', 'UP', 'END', 'PGUP', 'DEL'], keyW: 10 / 8},
+            {keys: ['CAPS15', 'PRTSC', 'MENU', 'LEFT', 'DOWN', 'RIGHT', 'PGDN', 'BKSP'], keyW: 10 / 8},
+            {keys: ['M_SHIFT', 'M_CTRL', 'M_SUPER', 'M_ALT']},
+        ];
+        const rh = h / rows.length;
+        this._inSideRegion(x, keysW, () => {
+            rows.forEach((row, i) => this._buildKeyRow(row, y + i * rh, rh));
+        });
+        this._buildNumpad(x + keysW + 8, y, numW, h);
+        this._updateModVisuals();
     }
 
     _buildNumpad(x, y, w, h) {
@@ -767,7 +809,7 @@ class SwipeBoard {
         let x = this._left + (row.indent ?? 0) * unit;
         for (const token of row.keys) {
             const spec = SPECIAL[token] ?? {type: 'char', ch: token, text: token, w: 1, cls: row.cls ?? ''};
-            const w = spec.w * unit;
+            const w = (row.keyW ?? spec.w) * unit;
             const scale = spec.small ? 0.26 : spec.cls === 'sb-num' ? 0.36 : 0.4;
             const key = this._addKey({...spec, x, y, w, h: rh}, rowInfo, {fontScale: scale});
             const hint = this._symbolHint(key);
@@ -788,16 +830,22 @@ class SwipeBoard {
     }
 
     _buildSuggestionBar(topRow) {
-        // tools on the left: settings, and (when full width) one-handed mode
+        // Tools on the left: settings, then layout controls.
+        //   full width:  ◨ / ◧ = go one-handed (docks right / left)
+        //   one-handed:  ⇄ = switch side, ▭ = back to full width
         const toolW = Math.min(this._unit * 0.8, topRow.h * 1.6);
         let x = this._left;
-        this._addKey({type: 'settings', icon: 'emblem-system-symbolic', x, y: topRow.y, w: toolW, h: topRow.h,
-            cls: 'sb-tool'}, topRow, {gap: 4, iconScale: 0.5});
-        x += toolW;
-        if (!this.cfg.oneHanded) {
-            this._addKey({type: 'onehand', text: this.cfg.oneHandSide === 'left' ? '⇤' : '⇥', x, y: topRow.y,
-                w: toolW, h: topRow.h, cls: 'sb-tool'}, topRow, {gap: 4, fontScale: 0.5});
+        const tool = (spec, opts = {}) => {
+            this._addKey({...spec, x, y: topRow.y, w: toolW, h: topRow.h, cls: 'sb-tool'}, topRow,
+                {gap: 4, fontScale: 0.5, ...opts});
             x += toolW;
+        };
+        tool({type: 'settings', icon: 'emblem-system-symbolic'}, {iconScale: 0.5});
+        if (!this.cfg.oneHanded) {
+            tool({type: 'onehand', text: this.cfg.oneHandSide === 'left' ? '◧' : '◨'});
+        } else {
+            tool({type: 'onehand-swap', text: '⇄'});
+            tool({type: 'onehand-full', text: '▭'});
         }
         const slotW = (this._left + this._innerW - x) / 3;
         for (let i = 0; i < 3; i++) {
@@ -1566,6 +1614,15 @@ class SwipeBoard {
         case 'onehand':
             this._settings.set_boolean('one-handed', true);
             return;
+        case 'keyval':
+            this._sendKeyval(keyvalOf(key.key));
+            this._history = '';
+            this._lastSwipe = null;
+            this._clearSuggestions();
+            return;
+        case 'mod':
+            this._toggleMod(keyvalOf(key.key));
+            return;
         case 'onehand-full':
             this._settings.set_boolean('one-handed', false);
             return;
@@ -1598,6 +1655,16 @@ class SwipeBoard {
         const swiped = this._lastSwipe;
         if (key.type !== 'shift' && key.type !== 'layer')
             this._lastSwipe = null;
+
+        if (this._modsActive() && (key.type === 'char' || key.type === 'space' || key.type === 'enter')) {
+            const keyval = key.type === 'space' ? Clutter.KEY_space
+                : key.type === 'enter' ? Clutter.KEY_Return
+                    : Clutter.unicode_to_keysym(key.ch.toLowerCase().codePointAt(0));
+            this._sendKeyval(keyval);
+            this._history = '';
+            this._clearSuggestions();
+            return;
+        }
 
         switch (key.type) {
         case 'char': {
@@ -1760,8 +1827,59 @@ class SwipeBoard {
         if (!this._vdev)
             return;
         const t = GLib.get_monotonic_time();
+        const mods = [...this._mods.keys()];
+        for (const m of mods)
+            this._vdev.notify_keyval(t, m, Clutter.KeyState.PRESSED);
         this._vdev.notify_keyval(t, keyval, Clutter.KeyState.PRESSED);
         this._vdev.notify_keyval(t, keyval, Clutter.KeyState.RELEASED);
+        for (const m of mods.reverse())
+            this._vdev.notify_keyval(t, m, Clutter.KeyState.RELEASED);
+        if (mods.length)
+            this._releaseOnceMods();
+    }
+
+    _modsActive() {
+        return this._mods.size > 0;
+    }
+
+    _toggleMod(keyval) {
+        const now = nowMs();
+        const last = this._modTaps.get(keyval) ?? 0;
+        this._modTaps.set(keyval, now);
+        const state = this._mods.get(keyval);
+        if (state === 'once' && now - last < TUNING.shiftDoubleTapMs)
+            this._mods.set(keyval, 'lock');
+        else if (state)
+            this._mods.delete(keyval);
+        else
+            this._mods.set(keyval, 'once');
+        this._updateModVisuals();
+    }
+
+    _releaseOnceMods() {
+        let changed = false;
+        for (const [k, v] of this._mods) {
+            if (v === 'once') {
+                this._mods.delete(k);
+                changed = true;
+            }
+        }
+        if (changed)
+            this._updateModVisuals();
+    }
+
+    _updateModVisuals() {
+        for (const k of this._keys) {
+            if (k.type !== 'mod' || !k.actor)
+                continue;
+            const state = this._mods.get(keyvalOf(k.key));
+            k.actor.remove_style_class_name('sb-shift-once');
+            k.actor.remove_style_class_name('sb-shift-lock');
+            if (state === 'once')
+                k.actor.add_style_class_name('sb-shift-once');
+            else if (state === 'lock')
+                k.actor.add_style_class_name('sb-shift-lock');
+        }
     }
 
     _sendCombo(modifier, keyval) {
