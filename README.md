@@ -56,12 +56,14 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
 - **⚙** (top left) opens the settings.
 - **◨** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
-  It's the same physical size in landscape and portrait. In one-handed mode the top-left buttons are
-  **⇄** (switch sides) and **▭** (back to full width). Set the width (default 25%) and side in settings.
+  It's the same physical size in landscape and portrait. In one-handed mode, **⚙**, **⇄** (switch sides)
+  and **▭** (back to full width) sit at the outer end of the side panel's tab row, so the suggestion bar
+  keeps its full width. Set the width (default 25%) and side in settings.
 - **Tab** sits at the left end of the A row, like on a laptop.
 - **?123 → Fn** opens the laptop-keys page: F1–F12, Esc, Ins/Del, Home/End, PgUp/PgDn, PrtSc, Menu,
   Caps Lock, arrows and sticky **Shift / Ctrl / Super / Alt**. Tap a modifier, then a key, to send a
-  shortcut (Ctrl then C = copy). Double-tap a modifier to lock it on, and tap again to release.
+  shortcut (Ctrl then C = copy). Modifiers work across both keypads: tap Ctrl in the side panel, then C
+  on the main keyboard. Double-tap a modifier to lock it on, and tap again to release.
   The same keys are on the side panel's **123** tab in one-handed mode.
 - **The space beside the one-handed keyboard** has tabs: **123** (number pad), **☺** (full emoji picker),
   **:3** (emoticons), **GIF** (GIF search) and **📋** (the last 12 things you copied; tap to paste).

@@ -278,6 +278,7 @@ class SwipeBoard {
         this._selectionId = this._selection.connect('owner-changed',
             (_s, type, source) => this._onClipboardChanged(type, source));
         this._focusId = global.display.connect('notify::focus-window', () => {
+            this._lastFocus = null;
             this._history = '';
             this._lastSwipe = null;
             this._lastSpace = 0;
@@ -295,6 +296,7 @@ class SwipeBoard {
         this._history = '';            // what we typed since the field got focus
         this._autoCap = true;
         this._sensitive = false;
+        this._lastFocus = null;
 
         this._sugg = {kind: null, slotWords: ['', '', '']};
         this._suggKeys = [];
@@ -384,7 +386,18 @@ class SwipeBoard {
     // ----- show / hide -----------------------------------------------------
 
     show() {
-        this._refreshContext();
+        // Some apps (Chromium/Electron) re-announce the same text field on every
+        // edit or cursor move. Resetting then would wipe what we just typed, so
+        // corrections would stop working. Only reset for a new field.
+        let focus = null;
+        try {
+            focus = Main.inputMethod?.currentFocus ?? null;
+        } catch (e) {}
+        const full = !this._shown || focus !== this._lastFocus;
+        this._refreshContext(full);
+        this._lastFocus = focus;
+        if (this._shown && !full)
+            return; // already showing this field; nothing to redraw
         this._shown = true;
         this.relayout();
         this.actor.show();
@@ -420,6 +433,7 @@ class SwipeBoard {
         this._clearSuggestions();
         this._lastSwipe = null;
         this._target = 'app';
+        this._releaseAllMods();
         this.actor.hide();
         this._removeChrome();
     }
@@ -447,7 +461,9 @@ class SwipeBoard {
 
     // Look at the focused text field: what kind of input it wants and
     // whether we're at the start of a sentence.
-    _refreshContext() {
+    // full = false: same text field announced again — update the field type
+    // but keep what we know about the text just typed.
+    _refreshContext(full = true) {
         // GNOME keeps the field's purpose and hints as IBus values (see
         // js/misc/inputMethod.js), not Clutter ones.
         const im = Main.inputMethod;
@@ -466,6 +482,8 @@ class SwipeBoard {
 
         this._sensitive = secretPurposes.includes(purpose) || !!(hints & (H.PRIVATE ?? 0));
         this._autoCap = this.cfg.autoCapitalize && !noCapPurposes.includes(purpose);
+        if (!full)
+            return;
         if (this._target === 'app' && !PANEL_LAYERS.includes(this._layer))
             this._layer = numericPurposes.includes(purpose) ? 'sym1' : 'letters';
         this._history = '';
@@ -667,10 +685,24 @@ class SwipeBoard {
         const panel = this._sidePanel();
 
         const tabs = [['numpad', '123'], ['emoji', '☺'], ['emoticon', ':3'], ['gif', 'GIF'], ['clipboard', '📋']];
-        const tabW = sw / tabs.length;
+        // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
+        const toolW = Math.min(topH * 1.6, sw * 0.08);
+        const toolsW = toolW * 3 + 12;
+        const tabW = (sw - toolsW) / tabs.length;
+        const right = this.cfg.oneHandSide !== 'left';   // keyboard on the right -> panel on the left
+        const tabsX = right ? sx + toolsW : sx;
+        const toolsX = right ? sx : sx + sw - toolsW;
         tabs.forEach(([value, text], i) => {
-            this._addSideKey({type: 'sidetab', panel: value, text, x: sx + i * tabW, y: pad, w: tabW, h: topH,
+            this._addSideKey({type: 'sidetab', panel: value, text, x: tabsX + i * tabW, y: pad, w: tabW, h: topH,
                 cls: `sb-tab ${value === panel ? 'sb-active' : ''}`}, {fontScale: 0.4, gap: 4});
+        });
+        [
+            {type: 'settings', icon: 'emblem-system-symbolic'},
+            {type: 'onehand-swap', text: '⇄'},
+            {type: 'onehand-full', text: '▭'},
+        ].forEach((t, i) => {
+            this._addSideKey({...t, x: toolsX + i * toolW, y: pad, w: toolW, h: topH, cls: 'sb-tool'},
+                {fontScale: 0.5, iconScale: 0.5, gap: 4});
         });
 
         const y = pad + topH;
@@ -840,12 +872,9 @@ class SwipeBoard {
                 {gap: 4, fontScale: 0.5, ...opts});
             x += toolW;
         };
-        tool({type: 'settings', icon: 'emblem-system-symbolic'}, {iconScale: 0.5});
-        if (!this.cfg.oneHanded) {
+        if (!this._side) {
+            tool({type: 'settings', icon: 'emblem-system-symbolic'}, {iconScale: 0.5});
             tool({type: 'onehand', text: this.cfg.oneHandSide === 'left' ? '◧' : '◨'});
-        } else {
-            tool({type: 'onehand-swap', text: '⇄'});
-            tool({type: 'onehand-full', text: '▭'});
         }
         const slotW = (this._left + this._innerW - x) / 3;
         for (let i = 0; i < 3; i++) {
@@ -1823,19 +1852,20 @@ class SwipeBoard {
         this._replaceBefore(n, '');
     }
 
+    // Latched modifiers are already held down (see _toggleMod), so any key sent
+    // here — from either keypad — becomes a shortcut.
     _sendKeyval(keyval) {
         if (!this._vdev)
             return;
-        const t = GLib.get_monotonic_time();
-        const mods = [...this._mods.keys()];
-        for (const m of mods)
-            this._vdev.notify_keyval(t, m, Clutter.KeyState.PRESSED);
-        this._vdev.notify_keyval(t, keyval, Clutter.KeyState.PRESSED);
-        this._vdev.notify_keyval(t, keyval, Clutter.KeyState.RELEASED);
-        for (const m of mods.reverse())
-            this._vdev.notify_keyval(t, m, Clutter.KeyState.RELEASED);
-        if (mods.length)
+        this._vdev.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+        this._vdev.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+        if (this._mods.size)
             this._releaseOnceMods();
+    }
+
+    _modKey(keyval, down) {
+        this._vdev?.notify_keyval(GLib.get_monotonic_time(), keyval,
+            down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
     }
 
     _modsActive() {
@@ -1847,12 +1877,15 @@ class SwipeBoard {
         const last = this._modTaps.get(keyval) ?? 0;
         this._modTaps.set(keyval, now);
         const state = this._mods.get(keyval);
-        if (state === 'once' && now - last < TUNING.shiftDoubleTapMs)
+        if (state === 'once' && now - last < TUNING.shiftDoubleTapMs) {
             this._mods.set(keyval, 'lock');
-        else if (state)
+        } else if (state) {
             this._mods.delete(keyval);
-        else
+            this._modKey(keyval, false);
+        } else {
             this._mods.set(keyval, 'once');
+            this._modKey(keyval, true);
+        }
         this._updateModVisuals();
     }
 
@@ -1861,11 +1894,19 @@ class SwipeBoard {
         for (const [k, v] of this._mods) {
             if (v === 'once') {
                 this._mods.delete(k);
+                this._modKey(k, false);
                 changed = true;
             }
         }
         if (changed)
             this._updateModVisuals();
+    }
+
+    _releaseAllMods() {
+        for (const k of this._mods.keys())
+            this._modKey(k, false);
+        this._mods.clear();
+        this._updateModVisuals();
     }
 
     _updateModVisuals() {
@@ -1883,6 +1924,10 @@ class SwipeBoard {
     }
 
     _sendCombo(modifier, keyval) {
+        if (this._mods.has(modifier)) {
+            this._sendKeyval(keyval);
+            return;
+        }
         if (!this._vdev)
             return;
         const t = GLib.get_monotonic_time();
