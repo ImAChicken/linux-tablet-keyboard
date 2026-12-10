@@ -1787,7 +1787,7 @@ class SwipeBoard {
         // Right after a swipe, backspace removes the whole swiped word (like Gboard).
         const sw = this._lastSwipe;
         this._lastSwipe = null;
-        if (first && sw && this._history.endsWith(sw.word) && this._contextMatches(sw.word)) {
+        if (first && sw && this._history.endsWith(sw.word)) {
             this._deleteBefore([...sw.word].length);
             this._clearSuggestions();
             return;
@@ -2057,30 +2057,6 @@ class SwipeBoard {
         return m ? m[1].toLowerCase() : null;
     }
 
-    // Safety check before deleting text: if the app tells us what's before
-    // the cursor, make sure it really ends with what we're about to replace.
-    _contextMatches(str) {
-        if (!this._hasImFocus())
-            return true;
-        let text, cursor;
-        try {
-            text = Main.inputMethod?._surroundingText;
-            cursor = Main.inputMethod?._surroundingTextCursor;
-        } catch (e) {}
-        if (typeof text !== 'string' || !text.length)
-            return true;
-        if (typeof cursor !== 'number')
-            cursor = text.length;
-        // The cursor may be counted in characters or in UTF-8 bytes; accept either.
-        const byChars = text.slice(0, cursor);
-        const byBytes = new TextDecoder().decode(new TextEncoder().encode(text).slice(0, cursor));
-        if (byChars.endsWith(str) || byBytes.endsWith(str))
-            return true;
-        console.log(`[SwipeBoard] cursor context mismatch: wanted …${JSON.stringify(str)}, ` +
-            `app has …${JSON.stringify(byChars.slice(-20))}`);
-        return false;
-    }
-
     _learnCurrentWord() {
         if (!this.cfg.learnWords || this._sensitive || this._target !== 'app')
             return;
@@ -2242,7 +2218,7 @@ class SwipeBoard {
             const current = this._lastSwipe?.word;
             if (!current || word === current)
                 return;
-            if (!this._history.endsWith(current) || !this._contextMatches(current)) {
+            if (!this._history.endsWith(current)) {
                 this._clearSuggestions();
                 return;
             }
@@ -2251,7 +2227,7 @@ class SwipeBoard {
             const others = s.slotWords.filter(w => w && w !== word);
             this._setSuggestions('swipe', [word, ...others]);
         } else if (s.kind === 'complete') {
-            if (!this._history.endsWith(s.prefix) || !this._contextMatches(s.prefix)) {
+            if (!this._history.endsWith(s.prefix)) {
                 this._clearSuggestions();
                 return;
             }
