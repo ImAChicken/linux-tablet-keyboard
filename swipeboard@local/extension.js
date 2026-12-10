@@ -1,8 +1,8 @@
 // SwipeBoard — a Gboard-style on-screen keyboard for GNOME Shell 46 (Wayland).
 //
 // Tap and swipe typing, context-aware suggestions and next-word
-// predictions, emoji / emoticon / GIF pages, and a settings window.
-// Swipe decoding, suggestions and GIF search run in a helper process
+// predictions, emoji / emoticon pages, and a settings window.
+// Swipe decoding and suggestions run in a helper process
 // (helper/swipeboard_helper.py, see engine.js).
 
 import Cairo from 'cairo';
@@ -64,9 +64,6 @@ const SETTINGS = {
     'next-word': ['nextWord', 'boolean'],
     'learn-words': ['learnWords', 'boolean'],
     'custom-emoticons': ['customEmoticons', 'strv'],
-    'klipy-api-key': ['klipyKey', 'string'],
-    'gif-insert-mode': ['gifInsertMode', 'string'],
-    'gif-content-filter': ['gifFilter', 'string'],
 };
 
 // ---------------------------------------------------------------------------
@@ -83,7 +80,6 @@ const SPECIAL = {
     EMOJI:    {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
     P_EMOJI:  {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
     P_EMOTE:  {type: 'layer', to: 'emoticon', w: 1, text: ':3', cls: 'sb-mod', small: true},
-    P_GIF:    {type: 'layer', to: 'gif',      w: 1, text: 'GIF', cls: 'sb-mod', small: true},
     HIDE:     {type: 'hide',  w: 1,   icon: 'go-down-symbolic', cls: 'sb-mod'},
     SPACE:    {type: 'space', w: 3,   text: '', cls: ''},
     SPACE_P:  {type: 'space', w: 2.5, text: '', cls: ''},
@@ -132,7 +128,7 @@ const keyvalOf = name => Clutter[`KEY_${name}`];
 
 const BOTTOM_LETTERS = ['SYM', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
 const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', 'FN', ',', 'SPACE2', '.', 'HIDE', 'ENTER'];
-const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_GIF', 'SPACE_P', 'HIDE', 'BKSP2'];
+const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'SPACE35', 'HIDE', 'BKSP2'];
 
 const LAYERS = {
     letters: [
@@ -165,7 +161,7 @@ const LAYERS = {
         {keys: BOTTOM_SYMBOLS},
     ],
 };
-const PANEL_LAYERS = ['emoji', 'emoticon', 'gif'];
+const PANEL_LAYERS = ['emoji', 'emoticon'];
 
 const LONG_PRESS = {
     a: [...'àáâäæãåā'],
@@ -194,7 +190,6 @@ const GBOARD_SYMBOLS = {
 };
 
 const SKIN_TONES = ['\u{1F3FB}', '\u{1F3FC}', '\u{1F3FD}', '\u{1F3FE}', '\u{1F3FF}'];
-const GIF_CHIPS = ['Trending', 'lol', 'yes', 'no', 'sad', 'love', 'wow'];
 
 const isLetter = ch => ch.toLowerCase() !== ch.toUpperCase();
 const nowMs = () => GLib.get_monotonic_time() / 1000;
@@ -240,9 +235,6 @@ function loadJson(path) {
     }
 }
 
-function cssUrl(path) {
-    return `url("file://${path.replace(/"/g, '%22')}")`;
-}
 
 // ---------------------------------------------------------------------------
 // The keyboard
@@ -296,7 +288,7 @@ class SwipeBoard {
         });
 
         this._layer = 'letters';
-        this._target = 'app';          // 'app' or 'gifquery' (typing into the GIF search box)
+        this._target = 'app';
         this._shift = 'off';           // off | once | lock
         this._lastShiftTap = 0;
         this._mods = new Map();          // modifier keyval -> 'once' | 'lock'
@@ -318,10 +310,7 @@ class SwipeBoard {
         this._emojiView = {cat: -1, page: 0};       // -1 = recents
         this._sideEmojiView = {cat: -1, page: 0};
         this._sideEmoteView = {cat: -1, page: 0};
-        this._gifFromSide = false;
         this._emoteView = {cat: -1, page: 0};       // -1 = my emoticons
-        this._gif = {query: '', items: [], apiPage: 0, hasNext: false, loading: false, error: '', page: 0, seq: 0};
-        this._gifQueryText = '';
 
         this._keys = [];
         this._rows = [];
@@ -367,13 +356,11 @@ class SwipeBoard {
             this._engine?.send({type: 'forget'});
             return;
         }
-        if (key === 'recent-emoji' || key === 'klipy-customer-id')
+        if (key === 'recent-emoji')
             return;
         this._loadConfig();
         if (key === 'theme')
             this._applyTheme();
-        if (key === 'klipy-api-key' || key === 'gif-content-filter')
-            this._gif = {...this._gif, items: [], apiPage: 0, error: ''};
         if (this._shown)
             this.relayout();
     }
@@ -583,8 +570,6 @@ class SwipeBoard {
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             }));
-        } else if (key.thumb) {
-            bin.style = `background-image: ${cssUrl(key.thumb)}; background-size: cover;`;
         } else {
             key.label = new St.Label({
                 text: key.text ?? '',
@@ -631,10 +616,7 @@ class SwipeBoard {
         let y = pad + topH;
 
         if (textLayer) {
-            if (this._target === 'gifquery')
-                this._buildGifQueryBar(topRow);
-            else
-                this._buildSuggestionBar(topRow);
+            this._buildSuggestionBar(topRow);
             // stretch rows to fill the space
             const weight = rows.reduce((s, r) => s + (r.weight ?? 1), 0);
             const scale = fullRows / weight;
@@ -645,10 +627,8 @@ class SwipeBoard {
             const contentH = this._height - pad - y - bottomH;
             if (this._layer === 'emoji')
                 this._buildEmojiPanel(topRow, y, contentH);
-            else if (this._layer === 'emoticon')
-                this._buildEmoticonPanel(topRow, y, contentH);
             else
-                this._buildGifPanel(topRow, y, contentH);
+                this._buildEmoticonPanel(topRow, y, contentH);
             this._buildKeyRow({keys: BOTTOM_PANELS}, y + contentH, bottomH);
             for (const k of this._keys) {
                 if (k.type === 'layer' && k.to === this._layer)
@@ -694,7 +674,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['symbols', 'numpad', 'emoji', 'emoticon', 'gif', 'clipboard'].includes(p) ? p : 'emoji';
+        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -705,7 +685,7 @@ class SwipeBoard {
         const panel = this._sidePanel();
 
         const tabs = [['symbols', '?123'], ['numpad', 'F+NUM'], ['emoji', '☺'], ['emoticon', ':3'],
-            ['gif', 'GIF'], ['clipboard', '📋']];
+            ['clipboard', '📋']];
         // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
         // Tools sit at the panel's inner edge, next to the keyboard.
         const toolW = Math.min(topH * 1.6, sw * 0.08);
@@ -761,7 +741,7 @@ class SwipeBoard {
         }
     }
 
-    // Emoji, emoticon or GIF page inside the side panel (with its own tab row).
+    // Emoji or emoticon page inside the side panel (with its own tab row).
     _buildSidePage(kind, x, y, w, h) {
         const tabsH = this._rowUnit * TUNING.suggestionRowWeight;
         this._sideGeom = {contentH: h - tabsH, innerW: w};
@@ -769,10 +749,8 @@ class SwipeBoard {
         this._inSideRegion(x, w, () => {
             if (kind === 'emoji')
                 this._buildEmojiPanel(top, y + tabsH, h - tabsH, this._sideEmojiView);
-            else if (kind === 'emoticon')
-                this._buildEmoticonPanel(top, y + tabsH, h - tabsH, this._sideEmoteView);
             else
-                this._buildGifPanel(top, y + tabsH, h - tabsH);
+                this._buildEmoticonPanel(top, y + tabsH, h - tabsH, this._sideEmoteView);
         });
     }
 
@@ -966,18 +944,6 @@ class SwipeBoard {
         }
     }
 
-    _buildGifQueryBar(topRow) {
-        const u = this._unit;
-        this._gifQueryKey = this._addKey({
-            type: 'noop', x: this._left, y: topRow.y, w: 8.5 * u, h: topRow.h,
-            cls: 'sb-searchbox', text: `🔍 ${this._gifQueryText}▏`,
-        }, topRow, {fontScale: 0.4});
-        this._addKey({
-            type: 'gifcancel', x: this._left + 8.5 * u, y: topRow.y, w: 1.5 * u, h: topRow.h,
-            cls: 'sb-mod', text: '✕',
-        }, topRow, {fontScale: 0.4});
-    }
-
     // A row of tabs followed by ‹ page › controls.
     _buildTabs(topRow, tabs, active, pageText) {
         const navW = this._unit * 0.9;
@@ -1102,127 +1068,7 @@ class SwipeBoard {
         });
     }
 
-    // ----- GIF page --------------------------------------------------------
-
-    _gifGrid(contentH, innerW = this._innerW) {
-        const rowsN = 2;
-        const cellH = contentH / rowsN;
-        const colsN = Math.max(2, Math.floor(innerW / (cellH * 1.35)));
-        return [rowsN, colsN];
-    }
-
-    _buildGifPanel(topRow, y, contentH) {
-        const g = this._gif;
-        const [rowsN, colsN] = this._gifGrid(contentH);
-        const perPage = rowsN * colsN;
-        const loadedPages = Math.max(1, Math.ceil(g.items.length / perPage));
-        if (!g.loading)
-            g.page = Math.min(g.page, loadedPages - 1);
-        const page = Math.min(g.page, loadedPages - 1);
-
-        const activeChip = g.query ? GIF_CHIPS.indexOf(g.query) : 0;
-        const tabs = [
-            {type: 'gifsearch', text: g.query && activeChip < 0 ? `🔍 ${g.query}` : '🔍 Search', w: 2.4, fontScale: 0.36, cls: 'sb-searchbox'},
-            ...GIF_CHIPS.map(c => ({type: 'gifchip', query: c === 'Trending' ? '' : c, text: c, fontScale: 0.34})),
-        ];
-        const pageText = g.loading && g.page >= loadedPages ? '…' : `${page + 1}/${loadedPages}${g.hasNext ? '+' : ''}`;
-        this._buildTabs(topRow, tabs, activeChip >= 0 ? activeChip + 1 : 0, pageText);
-
-        if (!this.cfg.klipyKey) {
-            this._buildMessage(y, contentH,
-                'GIF search needs a free KLIPY API key.\nOpen SwipeBoard settings → Emoji & GIFs to add one.');
-            return;
-        }
-        if (!g.items.length) {
-            if (!g.loading && !g.error)
-                this._loadGifs(g.query, false);
-            this._buildMessage(y, contentH, g.error || 'Loading GIFs…');
-            return;
-        }
-        this._buildGrid(g.items, y, contentH, rowsN, colsN, page, (item, r, rowInfo) => {
-            this._addKey({type: 'gif', item, thumb: item.thumb, cls: 'sb-gif', ...r}, rowInfo, {gap: 4});
-        });
-        // "Powered by KLIPY" (their attribution requirement)
-        const tag = new St.Label({text: 'via KLIPY', style_class: 'sb-attrib'});
-        tag.set_position(Math.round(this._left + this._innerW - 70), Math.round(y + contentH - 18));
-        this.actor.add_child(tag);
-        this._keys.push({type: 'deco', actor: tag, x: 0, y: 0, w: 0, h: 0});
-    }
-
-    _customerId() {
-        let id = this._settings.get_string('klipy-customer-id');
-        if (!id) {
-            id = GLib.uuid_string_random();
-            this._settings.set_string('klipy-customer-id', id);
-        }
-        return id;
-    }
-
-    _loadGifs(query, append) {
-        const g = this._gif;
-        if (!this._engine?.ready) {
-            g.error = this._engine?.statusText() || 'GIF search needs the helper — run ./doctor.sh';
-            return;
-        }
-        const seq = ++g.seq;
-        if (!append) {
-            g.query = query;
-            g.items = [];
-            g.apiPage = 0;
-            g.page = 0;
-        }
-        g.loading = true;
-        g.error = '';
-        const ok = this._engine.request({
-            type: 'gif', key: this.cfg.klipyKey, customer: this._customerId(), query,
-            page: g.apiPage + 1, per_page: 30, filter: this.cfg.gifFilter,
-        }, msg => {
-            if (seq !== g.seq)
-                return;
-            g.loading = false;
-            if (msg.error) {
-                g.error = {
-                    'no-key': 'Add a KLIPY API key in SwipeBoard settings',
-                    'bad-key': 'KLIPY rejected the API key — check it in settings',
-                    'offline': 'Couldn\'t reach KLIPY — are you online?',
-                }[msg.error] ?? `GIF search failed (${msg.error})`;
-            } else {
-                g.items = [...g.items, ...(msg.items ?? [])];
-                g.apiPage += 1;
-                g.hasNext = !!msg.has_next;
-                if (!g.items.length)
-                    g.error = 'No GIFs found';
-            }
-            if (this._shown && (this._layer === 'gif' || this._side && this._sidePanel() === 'gif'))
-                this._buildKeys();
-        });
-        if (!ok) {
-            g.loading = false;
-            g.error = 'GIF search needs the helper — run ./doctor.sh';
-        }
-    }
-
-    _insertGif(item) {
-        if (this.cfg.gifInsertMode === 'paste') {
-            this._flash('Fetching GIF…');
-            this._engine?.request({type: 'gif_file', url: item.url}, msg => {
-                if (msg.error || !msg.path) {
-                    this._flash('Couldn\'t download the GIF');
-                    return;
-                }
-                const uri = GLib.filename_to_uri(msg.path, null);
-                St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'text/uri-list',
-                    new GLib.Bytes(new TextEncoder().encode(`${uri}\r\n`)));
-                this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_v);
-                this._flash('GIF pasted (copied to clipboard too)');
-            });
-        } else {
-            this._commit(item.url);
-            this._flash('GIF link inserted — send to post it');
-        }
-    }
-
-    // ----- page turning (emoji / emoticon / GIF) ---------------------------
+    // ----- page turning (emoji / emoticon) ---------------------------------
 
     _turnPage(dir, side = false) {
         const layer = side ? this._sidePanel() : this._layer;
@@ -1256,22 +1102,6 @@ class SwipeBoard {
                 } else {
                     v.page = 0;
                 }
-            }
-        } else if (layer === 'gif') {
-            const g = this._gif;
-            const [rowsN, colsN] = this._gifGrid(contentH, innerW);
-            const perPage = rowsN * colsN;
-            const loaded = Math.max(1, Math.ceil(g.items.length / perPage));
-            const next = g.page + dir;
-            if (next < 0 || g.loading)
-                return;
-            if (next >= loaded) {
-                if (!g.hasNext)
-                    return;
-                g.page = next;
-                this._loadGifs(g.query, true);
-            } else {
-                g.page = next;
             }
         }
         this._buildKeys();
@@ -1338,7 +1168,7 @@ class SwipeBoard {
             }
         }
         // in grids, a touch on an empty cell shouldn't hit the nearest item
-        if (best && bestDist > 0 && ['emoji', 'emoticon', 'gif'].includes(best.type))
+        if (best && bestDist > 0 && ['emoji', 'emoticon'].includes(best.type))
             return null;
         return best;
     }
@@ -1595,7 +1425,7 @@ class SwipeBoard {
         }
 
         // Horizontal drag on a grid page turns the page.
-        if (['emoji', 'emoticon', 'gif'].includes(p.key.type) && p.mode === 'tap' &&
+        if (['emoji', 'emoticon'].includes(p.key.type) && p.mode === 'tap' &&
             Math.abs(dx) > this._rowUnit * 0.8 && Math.abs(dx) > Math.abs(dy)) {
             this._clearTimer(p);
             p.mode = 'page';
@@ -1796,9 +1626,6 @@ class SwipeBoard {
         case 'emoticon':
             this._commit(key.text);
             return;
-        case 'gif':
-            this._insertGif(key.item);
-            return;
         case 'tab':
             if (key.side && this._sidePanel() === 'emoji')
                 this._sideEmojiView = {cat: key.cat, page: 0};
@@ -1868,22 +1695,6 @@ class SwipeBoard {
         case 'pagenext':
             this._turnPage(1, !!key.side);
             return;
-        case 'gifchip':
-            this._loadGifs(key.query, false);
-            this._buildKeys();
-            return;
-        case 'gifsearch':
-            this._target = 'gifquery';
-            this._gifQueryText = '';
-            this._gifFromSide = !!key.side;
-            this._layer = 'letters';
-            this._buildKeys();
-            return;
-        case 'gifcancel':
-            this._target = 'app';
-            this._layer = this._gifFromSide ? 'letters' : 'gif';
-            this._buildKeys();
-            return;
         }
 
         if (key.type !== 'space')
@@ -1925,13 +1736,6 @@ class SwipeBoard {
             this._typeSpace();
             break;
         case 'enter':
-            if (this._target === 'gifquery') {
-                this._target = 'app';
-                this._layer = this._gifFromSide ? 'letters' : 'gif';
-                this._loadGifs(this._gifQueryText.trim(), false);
-                this._buildKeys();
-                break;
-            }
             this._learnCurrentWord();
             this._sendKeyval(Clutter.KEY_Return);
             this._history = '\n';
@@ -1949,10 +1753,6 @@ class SwipeBoard {
             break;
         }
         case 'layer':
-            if (PANEL_LAYERS.includes(key.to) && this._target === 'gifquery')
-                this._target = 'app';
-            if (key.to === 'gif' && !this._gif.items.length)
-                this._gif.error = '';
             this._layer = key.to;
             this._buildKeys();
             break;
@@ -1966,10 +1766,6 @@ class SwipeBoard {
     }
 
     _typeSpace() {
-        if (this._target === 'gifquery') {
-            this._commit(' ');
-            return;
-        }
         this._learnCurrentWord();
         const now = nowMs();
         if (this.cfg.doubleSpacePeriod && this._lastSpace && now - this._lastSpace < TUNING.doubleSpaceMs &&
@@ -1987,11 +1783,6 @@ class SwipeBoard {
     }
 
     _backspace(first = false) {
-        if (this._target === 'gifquery') {
-            this._gifQueryText = this._gifQueryText.slice(0, -1);
-            this._updateGifQueryBar();
-            return;
-        }
         // Right after a swipe, backspace removes the whole swiped word (like Gboard).
         const sw = this._lastSwipe;
         this._lastSwipe = null;
@@ -2024,11 +1815,6 @@ class SwipeBoard {
     }
 
     _commit(text) {
-        if (this._target === 'gifquery') {
-            this._gifQueryText += text;
-            this._updateGifQueryBar();
-            return;
-        }
         this._releaseOnceMods();
         if (this._hasImFocus()) {
             Main.inputMethod.commit(text);
@@ -2044,11 +1830,6 @@ class SwipeBoard {
     // order: the input-method delete call is unreliable on some GNOME versions,
     // and mixing it with key presses can reorder.
     _replaceBefore(n, text = '') {
-        if (this._target === 'gifquery') {
-            this._gifQueryText = [...this._gifQueryText].slice(0, n ? -n : undefined).join('') + text;
-            this._updateGifQueryBar();
-            return;
-        }
         this._releaseOnceMods();
         for (let i = 0; i < n; i++)
             this._sendKeyval(Clutter.KEY_BackSpace);
@@ -2157,11 +1938,6 @@ class SwipeBoard {
         this._vdev.notify_keyval(t, keyval, Clutter.KeyState.PRESSED);
         this._vdev.notify_keyval(t, keyval, Clutter.KeyState.RELEASED);
         this._vdev.notify_keyval(t, modifier, Clutter.KeyState.RELEASED);
-    }
-
-    _updateGifQueryBar() {
-        if (this._gifQueryKey?.label)
-            this._gifQueryKey.label.text = `🔍 ${this._gifQueryText}▏`;
     }
 
     // ----- long-press popup ------------------------------------------------
@@ -2331,7 +2107,7 @@ class SwipeBoard {
                 this._flash(msg.error ? `Swipe error: ${msg.error}` : 'No match');
                 return;
             }
-            const before = this._target === 'gifquery' ? this._gifQueryText.slice(-1) : this._charBefore();
+            const before = this._charBefore();
             const sep = before && !/[\s([{"'“‘/-]/.test(before) ? ' ' : '';
             if (sep)
                 this._learnCurrentWord();

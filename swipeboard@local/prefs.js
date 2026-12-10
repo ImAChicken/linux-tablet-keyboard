@@ -34,7 +34,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
         oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
         oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
-            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['gif', 'GIFs'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'],
+            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'],
         ]));
 
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
@@ -82,30 +82,9 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         forget.add_suffix(forgetBtn);
         learn.add(forget);
 
-        // ------------------------------------------------------- Emoji & GIFs
-        const em = new Adw.PreferencesPage({title: 'Emoji & GIFs', icon_name: 'face-smile-symbolic'});
+        // ------------------------------------------------------------- Emoji
+        const em = new Adw.PreferencesPage({title: 'Emoji', icon_name: 'face-smile-symbolic'});
         window.add(em);
-
-        const gif = new Adw.PreferencesGroup({
-            title: 'GIFs (KLIPY)',
-            description: 'GIF search needs a free KLIPY API key. Sign up, create a key, and paste it here.',
-        });
-        em.add(gif);
-        const keyRow = new Adw.PasswordEntryRow({title: 'KLIPY API key'});
-        s.bind('klipy-api-key', keyRow, 'text', Gio.SettingsBindFlags.DEFAULT);
-        gif.add(keyRow);
-        const signup = new Adw.ActionRow({title: 'Get a key', subtitle: 'klipy.com/developers'});
-        signup.add_suffix(new Gtk.LinkButton({
-            label: 'Open', uri: 'https://klipy.com/developers', valign: Gtk.Align.CENTER,
-        }));
-        gif.add(signup);
-        gif.add(this._combo(s, 'gif-insert-mode', 'Insert GIFs as', [
-            ['link', 'Link (works in Discord, Telegram, most chats)'],
-            ['paste', 'Pasted file (experimental)'],
-        ]));
-        gif.add(this._combo(s, 'gif-content-filter', 'Safe search', [
-            ['off', 'Off'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'Strict'],
-        ]));
 
         const emo = new Adw.PreferencesGroup({
             title: 'My emoticons',

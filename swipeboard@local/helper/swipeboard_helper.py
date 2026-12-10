@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SwipeBoard helper: swipe decoding (FUTO Swipe), word suggestions and GIF search.
+"""SwipeBoard helper: swipe decoding (FUTO Swipe) and word suggestions.
 
 Talks JSON lines over stdin/stdout. Requests carry an "id"; replies echo it.
 
@@ -9,10 +9,6 @@ Talks JSON lines over stdin/stdout. Requests carry an "id"; replies echo it.
   predict   {"prev": "thank", "n": 3}                    -> {"words": [...]}
   learn     {"prev": "thank", "word": "you"}             (no reply)
   forget    {}                                           (no reply; wipes learned words)
-  gif       {"key": "...", "customer": "...", "query": "cats" | "", "page": 1,
-             "per_page": 24, "filter": "medium"}
-            -> {"items": [{"id", "thumb", "url", "w", "h"}], "has_next": bool}
-  gif_file  {"url": "..."}                               -> {"path": "/…/x.gif"}
 
 On startup it prints {"type": "ready", "model": true|false, "context": true|false}.
 Run with --selftest to check the install.
@@ -23,12 +19,7 @@ import json
 import math
 import os
 import sys
-import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 
 # Use ExecuTorch without PyTorch (much smaller install).
 os.environ.setdefault("EXECUTORCH_PYBINDINGS_TENSOR_OUTPUT", "executorch")
@@ -37,8 +28,6 @@ import numpy as np  # noqa: E402
 
 DATA_DIR = os.path.join(
     os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share")), "swipeboard")
-CACHE_DIR = os.path.join(
-    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "swipeboard")
 MODEL_PATH = os.environ.get(
     "SWIPEBOARD_MODEL", os.path.join(DATA_DIR, "models", "honorable_sturgeon_fp32.pte"))
 USER_MODEL_PATH = os.path.join(DATA_DIR, "user_words.json")
@@ -361,114 +350,11 @@ def beam_search(logp, lex, n, prev=None, width=BEAM_WIDTH):
 
 
 # ---------------------------------------------------------------------------
-# GIFs (KLIPY)
-# ---------------------------------------------------------------------------
-class GifClient:
-    API = "https://api.klipy.com/api/v1"
-    UA = "SwipeBoard/1.0 (GNOME on-screen keyboard)"
-
-    def __init__(self):
-        self.thumbs = os.path.join(CACHE_DIR, "gif-thumbs")
-        self.files = os.path.join(CACHE_DIR, "gifs")
-        os.makedirs(self.thumbs, exist_ok=True)
-        os.makedirs(self.files, exist_ok=True)
-        self._prune()
-
-    def _prune(self, max_age=3 * 86400):
-        now = time.time()
-        for d in (self.thumbs, self.files):
-            for name in os.listdir(d):
-                p = os.path.join(d, name)
-                try:
-                    if now - os.path.getmtime(p) > max_age:
-                        os.remove(p)
-                except OSError:
-                    pass
-
-    def _get(self, url, timeout=8):
-        req = urllib.request.Request(url, headers={"User-Agent": self.UA})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read()
-
-    @staticmethod
-    def _pick(files, sizes, formats):
-        for s in sizes:
-            for f in formats:
-                u = ((files.get(s) or {}).get(f) or {})
-                if u.get("url"):
-                    return u
-        return None
-
-    def search(self, key, customer, query, page, per_page, content_filter):
-        if not key:
-            raise RuntimeError("no-key")
-        kind = "search" if query else "trending"
-        params = {"page": page, "per_page": per_page, "customer_id": customer,
-                  "content_filter": content_filter or "medium", "format_filter": "gif,jpg"}
-        if query:
-            params["q"] = query
-        url = f"{self.API}/{urllib.parse.quote(key)}/gifs/{kind}?{urllib.parse.urlencode(params)}"
-        try:
-            body = json.loads(self._get(url))
-        except urllib.error.HTTPError as e:
-            raise RuntimeError("bad-key" if e.code in (401, 403) else f"http-{e.code}") from e
-        except (urllib.error.URLError, TimeoutError) as e:
-            raise RuntimeError("offline") from e
-
-        data = (body.get("data") or {})
-        raw = [it for it in (data.get("data") or []) if it.get("type") != "ad"]
-        items = []
-        for it in raw:
-            files = it.get("file") or {}
-            send = self._pick(files, ("md", "hd", "sm"), ("gif",))
-            thumb = self._pick(files, ("xs", "sm", "md"), ("jpg", "png", "gif"))
-            if not send or not thumb:
-                continue
-            items.append({"id": str(it.get("id") or it.get("slug") or len(items)),
-                          "title": it.get("title") or "", "url": send["url"],
-                          "thumb_url": thumb["url"],
-                          "w": thumb.get("width") or 1, "h": thumb.get("height") or 1})
-
-        def fetch(item):
-            ext = os.path.splitext(urllib.parse.urlparse(item["thumb_url"]).path)[1] or ".jpg"
-            path = os.path.join(self.thumbs, f"{item['id']}{ext}")
-            if not os.path.exists(path):
-                try:
-                    blob = self._get(item["thumb_url"], timeout=6)
-                    with open(path + ".part", "wb") as f:
-                        f.write(blob)
-                    os.replace(path + ".part", path)
-                except Exception:  # noqa: BLE001
-                    return None
-            item["thumb"] = path
-            del item["thumb_url"]
-            return item
-
-        with ThreadPoolExecutor(8) as ex:
-            items = [it for it in ex.map(fetch, items) if it]
-        return {"items": items, "has_next": bool(data.get("has_next"))}
-
-    def download(self, url):
-        name = urllib.parse.urlparse(url).path.rsplit("/", 1)[-1] or "klipy.gif"
-        path = os.path.join(self.files, name)
-        if not os.path.exists(path):
-            blob = self._get(url, timeout=15)
-            with open(path + ".part", "wb") as f:
-                f.write(blob)
-            os.replace(path + ".part", path)
-        return {"path": path}
-
-
-# ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
-_out_lock = threading.Lock()
-
-
 def emit(obj):
-    with _out_lock:
-        sys.stdout.write(json.dumps(obj) + "\n")
-        sys.stdout.flush()
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
 
 
 def load_encoder():
@@ -487,19 +373,9 @@ def serve():
     user = UserModel()
     lex = Lexicon(user)
     encoder = load_encoder()
-    gifs = GifClient()
-    pool = ThreadPoolExecutor(2)
     log(f"ready in {time.time() - t0:.1f}s ({len(lex.prob)} words, "
         f"context={'yes' if lex.has_context else 'no'}, model={'yes' if encoder else 'no'})")
     emit({"type": "ready", "model": encoder is not None, "context": lex.has_context})
-
-    def run_async(rid, fn):
-        def job():
-            try:
-                emit({"id": rid, **fn()})
-            except Exception as e:  # noqa: BLE001
-                emit({"id": rid, "error": str(e)})
-        pool.submit(job)
 
     try:
         for line in sys.stdin:
@@ -535,12 +411,6 @@ def serve():
                     lk, mask = layout_tensors(req.get("keys") or {})
                     logp = encoder(feats, lk, mask)
                     emit({"id": rid, "words": beam_search(logp, lex, n, prev)})
-                elif kind == "gif":
-                    run_async(rid, lambda r=req: gifs.search(
-                        r.get("key"), r.get("customer") or "swipeboard", r.get("query", ""),
-                        int(r.get("page", 1)), int(r.get("per_page", 24)), r.get("filter")))
-                elif kind == "gif_file":
-                    run_async(rid, lambda r=req: gifs.download(r["url"]))
                 elif rid is not None:
                     emit({"id": rid, "error": f"unknown request {kind!r}"})
             except Exception as e:  # noqa: BLE001

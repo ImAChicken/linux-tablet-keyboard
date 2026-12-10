@@ -56,7 +56,6 @@
         <choice value="numpad"/>
         <choice value="emoji"/>
         <choice value="emoticon"/>
-        <choice value="gif"/>
         <choice value="clipboard"/>
       </choices>
       <default>"emoji"</default>
@@ -125,7 +124,7 @@
       <summary>Bumped by the settings window to wipe learned words</summary>
     </key>
 
-    <!-- Emoji, emoticons & GIFs -->
+    <!-- Emoji & emoticons -->
     <key name="recent-emoji" type="as">
       <default>[]</default>
       <summary>Recently used emoji and emoticons</summary>
@@ -133,32 +132,6 @@
     <key name="custom-emoticons" type="as">
       <default>[]</default>
       <summary>Your own emoticons, shown first on the emoticon page</summary>
-    </key>
-    <key name="klipy-api-key" type="s">
-      <default>""</default>
-      <summary>KLIPY API key for GIF search</summary>
-    </key>
-    <key name="klipy-customer-id" type="s">
-      <default>""</default>
-      <summary>Random ID sent to KLIPY (generated automatically)</summary>
-    </key>
-    <key name="gif-insert-mode" type="s">
-      <choices>
-        <choice value="link"/>
-        <choice value="paste"/>
-      </choices>
-      <default>"link"</default>
-      <summary>How GIFs are inserted: as a link, or pasted as a file</summary>
-    </key>
-    <key name="gif-content-filter" type="s">
-      <choices>
-        <choice value="off"/>
-        <choice value="low"/>
-        <choice value="medium"/>
-        <choice value="high"/>
-      </choices>
-      <default>"medium"</default>
-      <summary>GIF safe-search level</summary>
     </key>
   </schema>
 </schemalist>

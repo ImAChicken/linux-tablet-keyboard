@@ -37,10 +37,6 @@ if [ -x "$PY" ] && [ -s "$MODEL" ]; then
 fi
 if pgrep -f swipeboard_helper.py >/dev/null; then ok "helper is running"; else bad "helper not running (normal until you log in again after setup)"; fi
 
-echo "== Settings"
-key="$(gsettings --schemadir "$EXT/schemas" get org.gnome.shell.extensions.swipeboard klipy-api-key 2>/dev/null)"
-[ -n "$key" ] && [ "$key" != "''" ] && ok "KLIPY key set (GIF search)" || echo "  [info] no KLIPY key — GIF search off (add one in settings)"
-
 echo "== Recent log lines"
 journalctl --user -b -o cat --no-pager 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'
 journalctl -b -o cat --no-pager /usr/bin/gnome-shell 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'

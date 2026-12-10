@@ -72,7 +72,7 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **The space beside the one-handed keyboard** has tabs: **?123** (digits, punctuation, brackets, arrows,
   and a laptop-style block on its left edge: **Tab**, **Caps**, **Shift**, then **Ctrl · Super · Alt**. Those modifiers work like real keys:
   hold Ctrl and tap C, on either keypad. Tap Super on its own to open the overview), **F+NUM** (F-keys, navigation, modifiers and a number pad), **☺** (full emoji picker),
-  **:3** (emoticons), **GIF** (GIF search) and **📋** (Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it).
+  **:3** (emoticons) and **📋** (Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it).
   Copied text is kept in memory only, and copies that a password manager marks as secret are skipped.
 
 **Swipe and suggestions**
@@ -83,22 +83,18 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   this computer and are never used in password fields. You can wipe them in settings.
 - No autocorrect: what you tap is what you get.
 
-**Emoji, emoticons and GIFs**
+**Emoji and emoticons**
 - **☺** opens emoji. The tabs along the top pick a category, and 🕘 shows your recent ones.
   **Swipe sideways** or use ‹ › to turn pages. **Long-press** an emoji for skin tones.
 - **:3** opens emoticons and kaomoji, like >//<, uwu and (╯°□°)╯︵ ┻━┻. ★ holds your own, which you add in settings.
-- **GIF** opens GIF search, powered by KLIPY. It needs a free API key: sign up at
-  https://klipy.com/developers, create a key, and paste it in settings › Emoji & GIFs.
-  Tap 🔍 to search: type with the keyboard, then press ⏎. Tap a GIF to insert it.
-  By default the GIF goes in as a link, which Discord, Telegram and most chat apps turn into the GIF.
-  "Pasted file" mode is experimental.
+- For GIFs, use the app's own GIF picker (Discord, Telegram and others have one).
 
 ## Settings
 
 Open **Extensions** (or Extension Manager), find SwipeBoard and click the ⚙ button.
 You can also run `gnome-extensions prefs swipeboard@local`.
-It covers theme (dark, light or black), height, number row, key preview, auto-show, suggestions, learning,
-the GIF key and your own emoticons. Changes apply immediately.
+It covers theme (dark, light or black), height, number row, key preview, auto-show, suggestions, learning
+and your own emoticons. Changes apply immediately.
 
 ## Test without logging out
 
