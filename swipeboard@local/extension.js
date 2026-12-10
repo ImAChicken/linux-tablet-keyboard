@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -39,6 +40,7 @@ const SETTINGS = {
     'height-portrait': ['heightPortrait', 'double'],
     'number-row': ['numberRow', 'boolean'],
     'theme': ['theme', 'string'],
+    'text-scale': ['textScale', 'double'],
     'auto-show': ['autoShow', 'boolean'],
     'require-tablet-mode': ['requireTabletMode', 'boolean'],
     'resize-windows': ['resizeWindows', 'boolean'],
@@ -275,6 +277,14 @@ class SwipeBoard {
             this.relayout();
     }
 
+    // Sizes are worked out in stage pixels, but St multiplies CSS px and icon
+    // sizes by the display scale (2 on a 200% screen), so divide it back out.
+    _cssPx(stagePx, text = true) {
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+        const user = text ? (this.cfg.textScale || 1) : 1;
+        return Math.max(6, Math.round(stagePx * user / scale));
+    }
+
     _applyTheme() {
         for (const t of ['dark', 'light', 'black'])
             this.actor.remove_style_class_name(`sb-theme-${t}`);
@@ -398,7 +408,7 @@ class SwipeBoard {
             bin.set_child(new St.Icon({
                 icon_name: key.icon,
                 style_class: 'sb-key-icon',
-                icon_size: Math.round(Math.min(key.h, key.w) * 0.32),
+                icon_size: this._cssPx(Math.min(key.h, key.w) * 0.32, false),
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             }));
@@ -407,10 +417,13 @@ class SwipeBoard {
         } else {
             key.label = new St.Label({
                 text: key.text ?? '',
-                style: `font-size: ${Math.max(8, Math.round(key.h * fontScale))}px;`,
+                style: `font-size: ${this._cssPx(key.h * fontScale)}px;`,
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             });
+            // Emoji must never collapse to "…"
+            if (key.type === 'emoji' || key.type === 'tab')
+                key.label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
             bin.set_child(key.label);
         }
         bin.set_position(Math.round(key.x + gap / 2), Math.round(key.y + gap / 2));
@@ -548,7 +561,7 @@ class SwipeBoard {
             const w = tabsW * (t.w ?? 1) / total;
             this._addKey({...t, x, y: topRow.y, w, h: topRow.h,
                 cls: `sb-tab ${i === active ? 'sb-active' : ''} ${t.cls ?? ''}`}, topRow,
-            {fontScale: t.fontScale ?? 0.5, gap: 4});
+            {fontScale: t.fontScale ?? 0.45, gap: 4});
             x += w;
         });
         this._addKey({type: 'pageprev', x, y: topRow.y, w: navW, h: topRow.h, cls: 'sb-tab', text: '‹'},
@@ -586,7 +599,7 @@ class SwipeBoard {
         const pad = TUNING.padding;
         const rowInfo = {y, h: contentH, keys: []};
         this._addKey({type: 'noop', x: pad, y, w: this._innerW, h: contentH, cls: 'sb-message', text},
-            rowInfo, {fontScale: Math.min(0.18, 28 / contentH)});
+            rowInfo, {fontScale: Math.min(0.16, 44 / contentH)});
         this._rows.push(rowInfo);
     }
 
@@ -624,7 +637,7 @@ class SwipeBoard {
 
         this._buildGrid(items, y, contentH, rowsN, colsN, v.page, (it, r, rowInfo) => {
             this._addKey({type: 'emoji', ch: it[0], skin: !!it[2], text: it[0], cls: 'sb-cell', ...r},
-                rowInfo, {fontScale: 0.55, gap: 2});
+                rowInfo, {fontScale: 0.5, gap: 2});
         });
     }
 
@@ -1195,7 +1208,7 @@ class SwipeBoard {
             height: h,
             child: new St.Label({
                 text,
-                style: `font-size: ${Math.round(h * 0.5)}px;`,
+                style: `font-size: ${this._cssPx(h * 0.5)}px;`,
                 x_align: Clutter.ActorAlign.CENTER,
                 y_align: Clutter.ActorAlign.CENTER,
             }),
@@ -1444,7 +1457,7 @@ class SwipeBoard {
                 height: cellH,
                 child: new St.Label({
                     text: c,
-                    style: `font-size: ${Math.round(cellH * (key.type === 'emoji' ? 0.55 : 0.42))}px;`,
+                    style: `font-size: ${this._cssPx(cellH * (key.type === 'emoji' ? 0.5 : 0.42))}px;`,
                     x_align: Clutter.ActorAlign.CENTER,
                     y_align: Clutter.ActorAlign.CENTER,
                 }),

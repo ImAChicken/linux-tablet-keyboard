@@ -17,6 +17,11 @@
       <default>true</default>
       <summary>Show a number row above the letters</summary>
     </key>
+    <key name="text-scale" type="d">
+      <default>1.0</default>
+      <range min="0.6" max="1.6"/>
+      <summary>Size of the text on keys</summary>
+    </key>
     <key name="theme" type="s">
       <choices>
         <choice value="dark"/>

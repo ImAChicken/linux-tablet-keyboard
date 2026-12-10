@@ -18,6 +18,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         const look = new Adw.PreferencesGroup({title: 'Look'});
         kb.add(look);
         look.add(this._combo(s, 'theme', 'Theme', [['dark', 'Dark'], ['light', 'Light'], ['black', 'Black (OLED)']]));
+        look.add(this._percent(s, 'text-scale', 'Key text size', '100% is normal', 60, 160));
         look.add(this._percent(s, 'height-landscape', 'Height in landscape', 'Share of the screen height', 20, 60));
         look.add(this._percent(s, 'height-portrait', 'Height in portrait', 'Share of the screen height', 15, 50));
         look.add(this._switch(s, 'number-row', 'Number row', 'When off, long-press the top letter row for numbers'));
