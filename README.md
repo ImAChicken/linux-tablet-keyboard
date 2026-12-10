@@ -98,7 +98,7 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   It installs the same kind of rule Steam uses so you can create virtual input devices.
 - Layout: two **floating sticks** that centre wherever your thumb lands, a **D-pad** (slide between
   directions), **A B X Y**, **LB/RB**, **LT/RT**, **Back · Guide · Start**, **L3/R3**. Use as many fingers at once as you like.
-- Tip: **pin** the keyboard while gaming so it doesn't close.
+- The keyboard stays pinned automatically while the controller is up, and goes back to normal when you return with **ABC**.
 
 ## Settings
 

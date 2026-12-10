@@ -2191,6 +2191,12 @@ class SwipeBoard {
         this._holdOpenUntil = nowMs() + ms;
     }
 
+    // Pinned by the user, or showing the controller (games have no text box,
+    // so the "hide" signal would otherwise close it).
+    get stayOpen() {
+        return this.cfg.pinned || this._layer === 'gamepad';
+    }
+
     // True right after we sent a key that may move focus (see _holdOpen).
     get holdingOpen() {
         return nowMs() < (this._holdOpenUntil ?? 0);
@@ -2662,7 +2668,7 @@ export default class SwipeBoardExtension extends Extension {
                 this._panelState = state;
             switch (state) {
             case Clutter.InputPanelState.OFF:
-                if (!this._board.holdingOpen && !this._board.cfg.pinned)
+                if (!this._board.holdingOpen && !this._board.stayOpen)
                     this._board.hide();
                 break;
             case Clutter.InputPanelState.ON:
