@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
@@ -32,6 +33,9 @@ const TUNING = {
     gap: 6,                        // px between keys
     suggestionRowWeight: 0.7,      // top bar height relative to a key row
     maxRecent: 40,
+    wordDeleteAfter: 10,           // held backspace: characters this many times, then whole words
+    wordRepeatMs: 220,
+    maxClips: 12,
 };
 
 // Settings key -> config property
@@ -44,6 +48,7 @@ const SETTINGS = {
     'one-handed': ['oneHanded', 'boolean'],
     'one-handed-side': ['oneHandSide', 'string'],
     'one-handed-width': ['oneHandWidth', 'double'],
+    'one-handed-panel': ['oneHandPanel', 'string'],
     'auto-show': ['autoShow', 'boolean'],
     'require-tablet-mode': ['requireTabletMode', 'boolean'],
     'resize-windows': ['resizeWindows', 'boolean'],
@@ -208,6 +213,13 @@ class SwipeBoard {
 
         const seat = Clutter.get_default_backend().get_default_seat();
         this._vdev = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        this._vptr = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+
+        // Recently copied text, kept in memory only (never saved).
+        this._clips = [];
+        this._selection = global.display.get_selection();
+        this._selectionId = this._selection.connect('owner-changed',
+            (_s, type, source) => this._onClipboardChanged(type, source));
 
         this._layer = 'letters';
         this._target = 'app';          // 'app' or 'gifquery' (typing into the GIF search box)
@@ -239,7 +251,10 @@ class SwipeBoard {
         this._chromeMode = null;
         this._strut = null;
         this._strip = null;
+        this._side = null;
         this._stripKeys = [];
+        this._sideKeys = [];
+        this._padGesture = null;
     }
 
     get visible() {
@@ -308,25 +323,19 @@ class SwipeBoard {
         this.actor.show();
     }
 
-    // In one-handed mode the keyboard doesn't span the screen, so GNOME won't
-    // treat it as a panel. An invisible full-width strip reserves the space
-    // instead (it doesn't catch touches), so windows still move up.
+    // Windows are pushed up when the keyboard spans the screen. In one-handed
+    // mode with the side panel set to "apps", the keyboard floats in its corner
+    // and apps keep the rest of the screen.
     _syncChrome() {
         const lm = Main.layoutManager;
-        const strut = this.cfg.resizeWindows && this.cfg.oneHanded;
-        const mode = `${this.cfg.resizeWindows}:${this.cfg.oneHanded}`;
+        const floating = this.cfg.oneHanded && this.cfg.oneHandPanel === 'apps';
+        const struts = this.cfg.resizeWindows && !floating;
+        const mode = `${struts}`;
         if (this._inChrome && this._chromeMode === mode)
             return;
         this._removeChrome();
-        if (strut) {
-            this._strut = new St.Widget({reactive: false, opacity: 0});
-            lm.addChrome(this._strut, {affectsStruts: true, affectsInputRegion: false});
-        }
         const add = (lm.addTopChrome ?? lm.addChrome).bind(lm);
-        add(this.actor, {
-            affectsStruts: this.cfg.resizeWindows && !this.cfg.oneHanded,
-            affectsInputRegion: true,
-        });
+        add(this.actor, {affectsStruts: struts, affectsInputRegion: true});
         this._inChrome = true;
         this._chromeMode = mode;
     }
@@ -336,11 +345,6 @@ class SwipeBoard {
         if (this._inChrome) {
             lm.removeChrome(this.actor);
             this._inChrome = false;
-        }
-        if (this._strut) {
-            lm.removeChrome(this._strut);
-            this._strut.destroy();
-            this._strut = null;
         }
     }
 
@@ -370,7 +374,9 @@ class SwipeBoard {
             this._flashTimer = 0;
         }
         this._settings.disconnect(this._settingsId);
+        this._selection.disconnect(this._selectionId);
         this._vdev = null;
+        this._vptr = null;
         this.actor.destroy();
         this.actor = null;
     }
@@ -417,26 +423,36 @@ class SwipeBoard {
         if (!mon || !this.actor)
             return;
         const landscape = mon.width >= mon.height;
-        const h = Math.round(mon.height * (landscape ? this.cfg.heightLandscape : this.cfg.heightPortrait));
+        const longSide = Math.max(mon.width, mon.height);
+        const shortSide = Math.min(mon.width, mon.height);
+        let h = Math.round(mon.height * (landscape ? this.cfg.heightLandscape : this.cfg.heightPortrait));
         let x = mon.x, w = mon.width;
         this._strip = null;
+        this._side = null;
         this._kbX = 0;
         this._kbW = mon.width;
         if (this.cfg.oneHanded) {
-            const frac = landscape ? this.cfg.oneHandWidth : Math.min(0.92, this.cfg.oneHandWidth * 1.9);
-            const kbW = Math.round(mon.width * frac);
-            const stripW = Math.round(Math.max(48, Math.min(mon.width * 0.04, kbW * 0.12)));
+            // Same physical size in landscape and portrait, so it fits your thumb either way.
+            h = Math.round(shortSide * this.cfg.heightLandscape);
+            const kbW = Math.round(Math.min(mon.width * 0.9, longSide * this.cfg.oneHandWidth));
+            const stripW = Math.round(Math.max(48, Math.min(longSide * 0.035, 96)));
             const right = this.cfg.oneHandSide !== 'left';
-            w = kbW + stripW;
+            const fill = this.cfg.oneHandPanel !== 'apps';
+            w = fill ? mon.width : kbW + stripW;
             x = right ? mon.x + mon.width - w : mon.x;
-            this._kbX = right ? stripW : 0;
             this._kbW = kbW;
-            this._strip = {x: right ? 0 : kbW, w: stripW, right};
+            if (right) {
+                this._kbX = w - kbW;
+                this._strip = {x: w - kbW - stripW, w: stripW, right};
+                this._side = fill ? {x: 0, w: w - kbW - stripW} : null;
+            } else {
+                this._kbX = 0;
+                this._strip = {x: kbW, w: stripW, right};
+                this._side = fill ? {x: kbW + stripW, w: w - kbW - stripW} : null;
+            }
         }
         if (this._shown)
             this._syncChrome();
-        this._strut?.set_position(mon.x, mon.y + mon.height - h);
-        this._strut?.set_size(mon.width, h);
         this.actor.set_position(x, mon.y + mon.height - h);
         this.actor.set_size(w, h);
         this._width = w;
@@ -454,6 +470,7 @@ class SwipeBoard {
         this._rows = [];
         this._suggKeys = [];
         this._stripKeys = [];
+        this._sideKeys = [];
     }
 
     // Creates the actor for a key and registers it.
@@ -562,6 +579,8 @@ class SwipeBoard {
 
         if (this._strip)
             this._buildStrip();
+        if (this._side)
+            this._buildSidePanel();
 
         this._updateShiftVisuals();
         this._renderSuggestions();
@@ -571,16 +590,198 @@ class SwipeBoard {
     _buildStrip() {
         const s = this._strip;
         const bw = s.w;
-        const bh = Math.min(this._rowUnit * 1.4, this._height / 3);
-        const mid = this._height / 2;
+        const bh = Math.min(this._rowUnit * 1.2, (this._height - 24) / 3);
+        const top = (this._height - 3 * bh - 16) / 2;
         const buttons = [
-            {type: 'onehand-full', text: '⤢', y: mid - bh - 4},
-            {type: 'onehand-swap', text: s.right ? '⇥' : '⇤', y: mid + 4},
+            {type: 'onehand-full', text: '⤢', y: top},
+            {type: 'onehand-swap', text: s.right ? '⇥' : '⇤', y: top + bh + 8},
+            {type: 'sidecycle', text: '◫', y: top + 2 * bh + 16},
         ];
         for (const b of buttons) {
             this._stripKeys.push(this._addKey({...b, x: s.x, w: bw, h: bh, cls: 'sb-mod sb-strip'}, null,
                 {fontScale: 0.3 * Math.min(1, bw / bh * 1.6), gap: 6}));
         }
+    }
+
+    // ----- one-handed side panel -------------------------------------------
+
+    _addSideKey(key, opts) {
+        const k = this._addKey(key, null, opts);
+        this._sideKeys.push(k);
+        return k;
+    }
+
+    _buildSidePanel() {
+        const pad = TUNING.padding;
+        const sx = this._side.x + pad;
+        const sw = this._side.w - 2 * pad;
+        const topH = this._rowUnit * TUNING.suggestionRowWeight;
+        const panel = this.cfg.oneHandPanel;
+
+        const tabs = [['trackpad', 'Trackpad', 1], ['numpad', '123', 1], ['emoji', '☺  Clipboard', 1.3], ['apps', '✕', 0.5]];
+        const total = tabs.reduce((a, t) => a + t[2], 0);
+        let x = sx;
+        for (const [value, text, weight] of tabs) {
+            const w = sw * weight / total;
+            this._addSideKey({type: 'sidetab', panel: value, text, x, y: pad, w, h: topH,
+                cls: `sb-tab ${value === panel ? 'sb-active' : ''}`}, {fontScale: 0.4, gap: 4});
+            x += w;
+        }
+
+        const y = pad + topH;
+        const contentH = this._height - pad - y;
+        if (panel === 'trackpad')
+            this._buildTrackpad(sx, y, sw, contentH);
+        else if (panel === 'numpad')
+            this._buildNumpad(sx, y, sw, contentH);
+        else
+            this._buildEmojiClipboard(sx, y, sw, contentH);
+    }
+
+    _buildTrackpad(x, y, w, h) {
+        const btnH = this._rowUnit * 0.8;
+        this._addSideKey({type: 'trackpad', x, y, w, h: h - btnH, cls: 'sb-trackpad',
+            text: 'Move: one finger  ·  Click: tap  ·  Scroll: two fingers  ·  Right-click: two-finger tap'},
+        {fontScale: Math.min(0.06, 22 / (h - btnH)), gap: 6});
+        this._addSideKey({type: 'click', button: Clutter.BUTTON_PRIMARY, text: 'Click', x, y: y + h - btnH, w: w / 2, h: btnH,
+            cls: 'sb-mod'}, {fontScale: 0.3});
+        this._addSideKey({type: 'click', button: Clutter.BUTTON_SECONDARY, text: 'Right-click', x: x + w / 2, y: y + h - btnH,
+            w: w / 2, h: btnH, cls: 'sb-mod'}, {fontScale: 0.3});
+    }
+
+    _buildNumpad(x, y, w, h) {
+        const rows = [
+            ['7', '8', '9', '/', '⌫'],
+            ['4', '5', '6', '*', '('],
+            ['1', '2', '3', '-', ')'],
+            ['0', '.', '=', '+', '⏎'],
+        ];
+        // keep keys roughly square-ish on a wide panel
+        const cellH = h / rows.length;
+        const gridW = Math.min(w, cellH * 2.2 * rows[0].length);
+        const x0 = x + (w - gridW) / 2;
+        const cellW = gridW / rows[0].length;
+        rows.forEach((row, r) => row.forEach((t, c) => {
+            const base = {x: x0 + c * cellW, y: y + r * cellH, w: cellW, h: cellH};
+            let key;
+            if (t === '⌫')
+                key = {...base, type: 'bksp', text: t, cls: 'sb-mod'};
+            else if (t === '⏎')
+                key = {...base, type: 'enter', text: t, cls: 'sb-enter'};
+            else
+                key = {...base, type: 'char', ch: t, text: t, cls: /\d/.test(t) ? '' : 'sb-mod'};
+            this._addSideKey(key, {fontScale: 0.38});
+        }));
+    }
+
+    _buildEmojiClipboard(x, y, w, h) {
+        // Left: recent emoji. Right: recently copied text.
+        const emojiW = w * 0.42;
+        let recents = this._recentEmoji();
+        if (!recents.length)
+            recents = (this._emoji[0]?.emojis ?? []).map(e => e[0]);
+        const rowsN = Math.max(2, Math.round(h / (this._rowUnit * 0.95)));
+        const cell = h / rowsN;
+        const colsN = Math.max(2, Math.floor(emojiW / cell));
+        const cellW = emojiW / colsN;
+        recents.slice(0, rowsN * colsN).forEach((e, i) => {
+            const r = Math.floor(i / colsN), c = i % colsN;
+            this._addSideKey({type: 'emoji', ch: e, text: e, skin: false, x: x + c * cellW, y: y + r * cell,
+                w: cellW, h: cell, cls: 'sb-cell'}, {fontScale: 0.5, gap: 2});
+        });
+
+        const cx = x + emojiW + 8;
+        const cw = w - emojiW - 8;
+        if (!this._clips.length) {
+            this._addSideKey({type: 'noop', x: cx, y, w: cw, h, cls: 'sb-message',
+                text: 'Text you copy shows up here.\nTap it to paste.'}, {fontScale: Math.min(0.08, 26 / h)});
+            return;
+        }
+        const n = Math.max(2, Math.floor(h / (this._rowUnit * 0.75)));
+        const rowH = h / n;
+        this._clips.slice(0, n).forEach((text, i) => {
+            const k = this._addSideKey({type: 'clip', clip: text, x: cx, y: y + i * rowH, w: cw, h: rowH,
+                cls: 'sb-clip', text: text.replace(/\s+/g, ' ').trim()}, {fontScale: 0.34, gap: 4});
+            k.label.x_align = Clutter.ActorAlign.START;
+        });
+    }
+
+    _onClipboardChanged(type, source) {
+        if (type !== Meta.SelectionType.SELECTION_CLIPBOARD || !source)
+            return;
+        let mimes = [];
+        try {
+            mimes = source.get_mimetypes();
+        } catch (e) {}
+        // Password managers flag secrets; never keep those.
+        if (mimes.some(m => /password|secret|x-kde-passwordManagerHint/i.test(m)))
+            return;
+        if (!mimes.some(m => m.startsWith('text/plain') || ['UTF8_STRING', 'STRING', 'TEXT'].includes(m)))
+            return;
+        St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_c, text) => {
+            if (!text || !text.trim() || text.length > 5000)
+                return;
+            this._clips = [text, ...this._clips.filter(t => t !== text)].slice(0, TUNING.maxClips);
+            if (this._shown && this._side && this.cfg.oneHandPanel === 'emoji' && !this._pointers.size)
+                this._buildKeys();
+        });
+    }
+
+    // ----- trackpad --------------------------------------------------------
+
+    _padPointers() {
+        let n = 0;
+        for (const p of this._pointers.values()) {
+            if (p.mode === 'pad')
+                n++;
+        }
+        return n;
+    }
+
+    _padMove(p, x, y, t) {
+        const dx = x - p.lastX;
+        const dy = y - p.lastY;
+        const dt = Math.max(1, t - p.lastT);
+        p.lastX = x;
+        p.lastY = y;
+        p.lastT = t;
+        const g = this._padGesture;
+        if (g)
+            g.moved += Math.abs(dx) + Math.abs(dy);
+        const fingers = this._padPointers();
+        const now = GLib.get_monotonic_time();
+        if (fingers >= 2) {
+            // two-finger scroll (natural direction, like a phone)
+            const k = 0.025 / fingers;
+            this._vptr?.notify_scroll_continuous(now, -dx * k, -dy * k,
+                Clutter.ScrollSource.FINGER, Clutter.ScrollFinishFlags.NONE);
+            if (g)
+                g.scrolled = true;
+        } else {
+            const speed = Math.hypot(dx, dy) / dt;           // stage px per ms
+            const gain = 1.6 + Math.min(3, speed * 1.2);
+            this._vptr?.notify_relative_motion(now, dx * gain, dy * gain);
+        }
+    }
+
+    _padRelease(t) {
+        const g = this._padGesture;
+        if (!g || this._padPointers() > 0)
+            return;
+        this._padGesture = null;
+        const now = GLib.get_monotonic_time();
+        if (g.scrolled) {
+            this._vptr?.notify_scroll_continuous(now, 0, 0, Clutter.ScrollSource.FINGER,
+                Clutter.ScrollFinishFlags.HORIZONTAL | Clutter.ScrollFinishFlags.VERTICAL);
+        }
+        if (t !== null && g.moved < 14 && t - g.start < 300)
+            this._click(g.fingers >= 2 ? Clutter.BUTTON_SECONDARY : Clutter.BUTTON_PRIMARY);
+    }
+
+    _click(button) {
+        const now = GLib.get_monotonic_time();
+        this._vptr?.notify_button(now, button, Clutter.ButtonState.PRESSED);
+        this._vptr?.notify_button(now, button, Clutter.ButtonState.RELEASED);
     }
 
     _buildKeyRow(row, y, rh) {
@@ -971,8 +1172,11 @@ class SwipeBoard {
     // ----- hit testing -----------------------------------------------------
 
     _hit(x, y) {
+        const inside = k => x >= k.x && x < k.x + k.w && y >= k.y && y < k.y + k.h;
         if (this._strip && x >= this._strip.x && x < this._strip.x + this._strip.w)
-            return this._stripKeys.find(k => y >= k.y && y < k.y + k.h) ?? null;
+            return this._stripKeys.find(inside) ?? null;
+        if (this._side && x >= this._side.x && x < this._side.x + this._side.w)
+            return this._sideKeys.find(inside) ?? null;
         if (!this._rows.length)
             return null;
         let row = this._rows.find(r => y >= r.y && y < r.y + r.h);
@@ -1094,13 +1298,35 @@ class SwipeBoard {
             return;
         const p = {key, startX: x, startY: y, x, y, path: [{x, y, t}], mode: 'tap', timer: 0};
         this._pointers.set(id, p);
+
+        if (key.type === 'trackpad') {
+            p.mode = 'pad';
+            p.lastX = x;
+            p.lastY = y;
+            p.lastT = t;
+            if (!this._padGesture)
+                this._padGesture = {start: t, moved: 0, fingers: 0, scrolled: false};
+            this._padGesture.fingers = Math.max(this._padGesture.fingers, this._padPointers());
+            return;
+        }
         key.actor.add_style_class_name('sb-pressed');
 
         if (key.type === 'bksp') {
             this._backspace(true);
+            // Hold: delete characters, then speed up to whole words.
             p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.repeatDelayMs, () => {
                 p.mode = 'repeat';
+                p.repeats = 0;
                 p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.repeatIntervalMs, () => {
+                    p.repeats++;
+                    if (p.repeats > TUNING.wordDeleteAfter && this._target === 'app') {
+                        this._deleteWordBack();
+                        p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.wordRepeatMs, () => {
+                            this._deleteWordBack();
+                            return GLib.SOURCE_CONTINUE;
+                        });
+                        return GLib.SOURCE_REMOVE;
+                    }
                     this._backspace();
                     return GLib.SOURCE_CONTINUE;
                 });
@@ -1135,6 +1361,10 @@ class SwipeBoard {
         const dx = x - p.startX;
         const dy = y - p.startY;
 
+        if (p.mode === 'pad') {
+            this._padMove(p, x, y, t);
+            return;
+        }
         if (p.mode === 'popup') {
             this._updatePopup(p);
             return;
@@ -1224,6 +1454,9 @@ class SwipeBoard {
         p.path.push({x, y, t});
 
         switch (p.mode) {
+        case 'pad':
+            this._padRelease(t);
+            break;
         case 'popup':
             this._commitPopup(p);
             break;
@@ -1254,6 +1487,8 @@ class SwipeBoard {
         p.key.actor?.remove_style_class_name('sb-pressed');
         if (p.mode === 'swipe')
             this._setTrail(null);
+        if (p.mode === 'pad')
+            this._padRelease(null);
     }
 
     _cancelAll() {
@@ -1264,6 +1499,7 @@ class SwipeBoard {
         }
         this._pointers.clear();
         this._trailPoints = null;
+        this._padGesture = null;
     }
 
     _clearTimer(p) {
@@ -1336,6 +1572,21 @@ class SwipeBoard {
             return;
         case 'settings':
             this._openPrefs?.();
+            return;
+        case 'sidecycle': {
+            const order = ['trackpad', 'numpad', 'emoji', 'apps'];
+            const i = order.indexOf(this.cfg.oneHandPanel);
+            this._settings.set_string('one-handed-panel', order[(i + 1) % order.length]);
+            return;
+        }
+        case 'sidetab':
+            this._settings.set_string('one-handed-panel', key.panel);
+            return;
+        case 'click':
+            this._click(key.button);
+            return;
+        case 'clip':
+            this._commit(key.clip);
             return;
         case 'onehand':
             this._settings.set_boolean('one-handed', true);
@@ -1467,6 +1718,13 @@ class SwipeBoard {
         this._sendKeyval(Clutter.KEY_BackSpace);
         this._history = this._history.slice(0, -1);
         this._requestCompletions();
+    }
+
+    _deleteWordBack() {
+        this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_BackSpace);
+        this._history = '';
+        this._lastSwipe = null;
+        this._clearSuggestions();
     }
 
     // ----- sending text to apps -------------------------------------------

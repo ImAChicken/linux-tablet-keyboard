@@ -9,8 +9,8 @@
       <summary>Keyboard height in landscape (share of screen height)</summary>
     </key>
     <key name="height-portrait" type="d">
-      <default>0.28</default>
-      <range min="0.15" max="0.5"/>
+      <default>0.22</default>
+      <range min="0.12" max="0.5"/>
       <summary>Keyboard height in portrait (share of screen height)</summary>
     </key>
     <key name="number-row" type="b">
@@ -45,9 +45,20 @@
       <summary>Which side the one-handed keyboard docks to</summary>
     </key>
     <key name="one-handed-width" type="d">
-      <default>0.42</default>
-      <range min="0.25" max="0.8"/>
+      <default>0.25</default>
+      <range min="0.15" max="0.8"/>
       <summary>Width of the one-handed keyboard (share of screen width, landscape)</summary>
+    </key>
+
+    <key name="one-handed-panel" type="s">
+      <choices>
+        <choice value="apps"/>
+        <choice value="trackpad"/>
+        <choice value="numpad"/>
+        <choice value="emoji"/>
+      </choices>
+      <default>"trackpad"</default>
+      <summary>What fills the space beside the one-handed keyboard</summary>
     </key>
 
     <!-- Behaviour -->

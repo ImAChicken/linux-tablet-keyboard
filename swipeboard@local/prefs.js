@@ -20,7 +20,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         look.add(this._combo(s, 'theme', 'Theme', [['dark', 'Dark'], ['light', 'Light'], ['black', 'Black (OLED)']]));
         look.add(this._percent(s, 'text-scale', 'Key text size', '100% is normal', 60, 160));
         look.add(this._percent(s, 'height-landscape', 'Height in landscape', 'Share of the screen height', 20, 60));
-        look.add(this._percent(s, 'height-portrait', 'Height in portrait', 'Share of the screen height', 15, 50));
+        look.add(this._percent(s, 'height-portrait', 'Height in portrait', 'Share of the screen height', 12, 50));
         look.add(this._switch(s, 'number-row', 'Number row', 'When off, long-press the top letter row for numbers'));
         look.add(this._switch(s, 'key-preview', 'Key preview', 'Show a bubble above keys as you press them'));
         look.add(this._switch(s, 'show-swipe-trail', 'Swipe trail', 'Draw a line under your finger while swiping'));
@@ -32,7 +32,10 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         kb.add(oneHand);
         oneHand.add(this._switch(s, 'one-handed', 'One-handed mode', 'Use the compact docked keyboard'));
         oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
-        oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen width in landscape', 25, 80));
+        oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
+        oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
+            ['trackpad', 'Trackpad'], ['numpad', 'Number pad'], ['emoji', 'Emoji & clipboard'], ['apps', 'Nothing (apps use the space)'],
+        ]));
 
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
         kb.add(behave);

@@ -49,12 +49,18 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **Shift:** tap once for one capital, double-tap for caps lock.
 - **Long-press** a letter for accents (and digits on the top row if the number row is off). Slide to pick, then lift.
 - **Slide along the space bar** to move the cursor. **Double-tap space** for ". ".
-- **Hold backspace** to repeat. **Slide left from backspace** to delete whole words.
+- **Hold backspace** to delete. After about a second it speeds up to whole words. **Slide left from backspace** also deletes whole words.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
 - **⚙** (top left) opens the settings.
 - **⇥** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
-  In that mode, the side strip has **⤢** to go back to full width and **⇤/⇥** to switch sides.
-  You can set the width and default side in settings.
+  It's the same physical size in landscape and portrait. In that mode, the side strip has **⤢** to go
+  back to full width and **⇤/⇥** to switch sides. Set the width (default 25%) and side in settings.
+- **The space beside the one-handed keyboard** has tabs along its top:
+  - **Trackpad:** one finger moves the pointer, tap to click, two fingers scroll, and a two-finger tap right-clicks.
+  - **123:** a number pad.
+  - **☺ Clipboard:** recent emoji, plus text you've copied. Tap to paste. Copied text is kept in memory only,
+    and anything copied from a password manager is skipped.
+  - **✕:** gives the space back to apps. The keyboard floats in its corner. **◫** on the strip cycles through these, which is how you get the panel back after ✕.
 
 **Swipe and suggestions**
 - **Swipe** across letters to type a word. Alternatives appear in the bar above. Tap one to swap it in.

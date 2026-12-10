@@ -103,3 +103,12 @@
 .sb-theme-light .sb-key.sb-tool { background-color: transparent; color: #5f6368; box-shadow: none; }
 .sb-theme-light .sb-key.sb-tool.sb-pressed { background-color: #d2d5da; }
 .sb-theme-black .sb-key.sb-tool { background-color: transparent; }
+
+/* one-handed side panel */
+.sb-key.sb-trackpad { background-color: #26272a; color: #6f7378; border-radius: 14px; border: 1px solid #3a3b3f; }
+.sb-key.sb-trackpad.sb-pressed { background-color: #2b2c30; }
+.sb-key.sb-clip { background-color: #2b2c30; color: #c4c7c5; border-radius: 8px; padding: 0 12px; }
+.sb-theme-black .sb-key.sb-trackpad { background-color: #0b0b0c; border-color: #1c1c1e; }
+.sb-theme-black .sb-key.sb-clip { background-color: #111113; }
+.sb-theme-light .sb-key.sb-trackpad { background-color: #f1f3f4; color: #80868b; border-color: #d2d5da; box-shadow: none; }
+.sb-theme-light .sb-key.sb-clip { background-color: #ffffff; color: #3c4043; }
