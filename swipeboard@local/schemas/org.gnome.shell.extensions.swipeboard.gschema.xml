@@ -52,6 +52,7 @@
 
     <key name="one-handed-panel" type="s">
       <choices>
+        <choice value="symbols"/>
         <choice value="numpad"/>
         <choice value="emoji"/>
         <choice value="emoticon"/>

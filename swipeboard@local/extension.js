@@ -89,6 +89,7 @@ const SPECIAL = {
     SPACE_P:  {type: 'space', w: 2.5, text: '', cls: ''},
     ENTER:    {type: 'enter', w: 1.5, text: '⏎', cls: 'sb-enter'},
     ENTER25:  {type: 'enter', w: 2.5, text: '⏎', cls: 'sb-enter'},
+    BKSP25:   {type: 'bksp',  w: 2.5, text: '⌫', cls: 'sb-mod'},
     SPACE2:   {type: 'space', w: 2,   text: '', cls: ''},
     SPACE35:  {type: 'space', w: 3.5, text: '', cls: ''},
     FN:       {type: 'layer', to: 'keys', w: 1, text: 'Fn', cls: 'sb-mod', small: true},
@@ -675,7 +676,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['numpad', 'emoji', 'emoticon', 'gif', 'clipboard'].includes(p) ? p : 'emoji';
+        return ['symbols', 'numpad', 'emoji', 'emoticon', 'gif', 'clipboard'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -685,7 +686,8 @@ class SwipeBoard {
         const topH = this._rowUnit * TUNING.suggestionRowWeight;
         const panel = this._sidePanel();
 
-        const tabs = [['numpad', '123'], ['emoji', '☺'], ['emoticon', ':3'], ['gif', 'GIF'], ['clipboard', '📋']];
+        const tabs = [['symbols', '?123'], ['numpad', 'F+NUM'], ['emoji', '☺'], ['emoticon', ':3'],
+            ['gif', 'GIF'], ['clipboard', '📋']];
         // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
         // Tools sit at the panel's inner edge, next to the keyboard.
         const toolW = Math.min(topH * 1.6, sw * 0.08);
@@ -712,6 +714,8 @@ class SwipeBoard {
         const contentH = this._height - pad - y;
         if (panel === 'numpad')
             this._buildSideKeys(sx, y, sw, contentH);
+        else if (panel === 'symbols')
+            this._buildSideSymbols(sx, y, sw, contentH);
         else if (panel === 'clipboard')
             this._buildClipboard(sx, y, sw, contentH);
         else
@@ -754,7 +758,24 @@ class SwipeBoard {
         });
     }
 
-    // 123 tab: function keys, navigation and modifiers on the left, number pad on the right.
+    // ?123 tab: the everyday stuff — digits, punctuation, brackets, Tab and arrows.
+    _buildSideSymbols(x, y, w, h) {
+        const rows = [
+            {keys: [...'1234567890']},
+            {keys: [...'@#$_&-+()/']},
+            {keys: [...'%*"\':;!?=~']},
+            {keys: [...'<>[]{}\\|`^']},
+            {keys: ['TAB15', '€', '£', '…', '•', 'LEFT', 'RIGHT', 'BKSP25']},
+        ];
+        // don't let keys get absurdly wide on a big panel
+        const kw = Math.min(w, h / rows.length * 1.6 * 10);
+        const rh = h / rows.length;
+        this._inSideRegion(x + (w - kw) / 2, kw, () => {
+            rows.forEach((row, i) => this._buildKeyRow(row, y + i * rh, rh));
+        });
+    }
+
+    // F+NUM tab: function keys, navigation and modifiers on the left, number pad on the right.
     _buildSideKeys(x, y, w, h) {
         const numW = Math.min(w * 0.42, h * 1.6);
         const keysW = w - numW - 8;
