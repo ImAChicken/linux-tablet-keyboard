@@ -820,6 +820,18 @@ class SwipeBoard {
     }
 
     _buildClipboard(x, y, w, h) {
+        // action row: work on whatever is selected in the app
+        const barH = this._rowUnit * 0.85;
+        const actions = [['a', 'Select all'], ['x', 'Cut'], ['c', 'Copy'], ['v', 'Paste']];
+        const bw = Math.min(w / actions.length, barH * 4);
+        const bx = x + (w - bw * actions.length) / 2;
+        actions.forEach(([k, text], i) => {
+            this._addSideKey({type: 'shortcut', mod: 'Control_L', ch: k, text, x: bx + i * bw, y, w: bw, h: barH,
+                cls: k === 'c' ? 'sb-enter' : 'sb-mod'}, {fontScale: 0.32});
+        });
+        y += barH + 4;
+        h -= barH + 4;
+
         if (!this._clips.length) {
             this._addSideKey({type: 'noop', x, y, w, h, cls: 'sb-message',
                 text: 'Text you copy shows up here.\nTap it to paste.'}, {fontScale: Math.min(0.08, 26 / h)});
@@ -1689,6 +1701,15 @@ class SwipeBoard {
             return;
         case 'onehand':
             this._settings.set_boolean('one-handed', true);
+            return;
+        case 'shortcut':
+            this._holdOpen();
+            this._sendCombo(keyvalOf(key.mod), Clutter.unicode_to_keysym(key.ch.codePointAt(0)));
+            if (key.ch === 'v' || key.ch === 'x') {
+                this._history = '';
+                this._lastSwipe = null;
+                this._clearSuggestions();
+            }
             return;
         case 'pin':
             this._settings.set_boolean('pinned', !this.cfg.pinned);
