@@ -52,12 +52,11 @@
 
     <key name="one-handed-panel" type="s">
       <choices>
-        <choice value="apps"/>
-        <choice value="trackpad"/>
         <choice value="numpad"/>
         <choice value="emoji"/>
+        <choice value="clipboard"/>
       </choices>
-      <default>"trackpad"</default>
+      <default>"emoji"</default>
       <summary>What fills the space beside the one-handed keyboard</summary>
     </key>
 

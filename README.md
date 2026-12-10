@@ -55,12 +55,11 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **⇥** (next to ⚙) switches to **one-handed mode**: a compact keyboard docked to the right side.
   It's the same physical size in landscape and portrait. In that mode, the side strip has **⤢** to go
   back to full width and **⇤/⇥** to switch sides. Set the width (default 25%) and side in settings.
-- **The space beside the one-handed keyboard** has tabs along its top:
-  - **Trackpad:** one finger moves the pointer, tap to click, two fingers scroll, and a two-finger tap right-clicks.
+- **The space beside the one-handed keyboard** has three tabs:
   - **123:** a number pad.
-  - **☺ Clipboard:** recent emoji, plus text you've copied. Tap to paste. Copied text is kept in memory only,
-    and anything copied from a password manager is skipped.
-  - **✕:** gives the space back to apps. The keyboard floats in its corner. **◫** on the strip cycles through these, which is how you get the panel back after ✕.
+  - **☺ Emoji:** the full emoji picker, with categories, recents, page swiping and skin tones.
+  - **📋 Clipboard:** the last 12 things you copied. Tap one to paste it. Copied text is kept in memory only,
+    and anything copied from a password manager that marks it as secret is skipped.
 
 **Swipe and suggestions**
 - **Swipe** across letters to type a word. Alternatives appear in the bar above. Tap one to swap it in.

@@ -34,7 +34,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
         oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
         oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
-            ['trackpad', 'Trackpad'], ['numpad', 'Number pad'], ['emoji', 'Emoji & clipboard'], ['apps', 'Nothing (apps use the space)'],
+            ['emoji', 'Emoji'], ['numpad', 'Number pad'], ['clipboard', 'Clipboard'],
         ]));
 
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
