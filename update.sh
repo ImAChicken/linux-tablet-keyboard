@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pulls the latest SwipeBoard and installs it. Run from anywhere:
-#   ~/swipeboard/update.sh
+#   ~/linux-tablet-keyboard/update.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 

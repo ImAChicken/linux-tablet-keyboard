@@ -1,12 +1,12 @@
-# SwipeBoard
+# linux-tablet-keyboard (SwipeBoard)
 
 A Gboard-style on-screen keyboard for GNOME Shell 46 on Wayland (Zorin OS 18).
 
 ## Install
 
 ```bash
-git clone <repo-url> ~/swipeboard
-cd ~/swipeboard
+git clone https://github.com/ImAChicken/linux-tablet-keyboard ~/linux-tablet-keyboard
+cd ~/linux-tablet-keyboard
 ./install.sh
 ```
 
@@ -15,7 +15,7 @@ On first install, log out and back in, then run `gnome-extensions enable swipebo
 ## Update
 
 ```bash
-~/swipeboard/update.sh
+~/linux-tablet-keyboard/update.sh
 ```
 
 This pulls the latest version, reinstalls it (and reruns swipe setup if that changed), then lists what's new.
@@ -24,7 +24,7 @@ Log out and back in to load it.
 ## Something wrong?
 
 ```bash
-~/swipeboard/doctor.sh
+~/linux-tablet-keyboard/doctor.sh
 ```
 
 This checks every part and says what's wrong. Paste the output to Claude.
