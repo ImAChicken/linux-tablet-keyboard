@@ -448,6 +448,22 @@ class SwipeBoard {
         this._chromeMode = mode;
     }
 
+    // The Activities overview lays itself out over the whole screen height
+    // (it only allows for the top bar, not space reserved at the bottom), so
+    // its bottom — the dash, page dots — ends up behind the keyboard. Give
+    // its contents a bottom margin while the keyboard is up.
+    _setOverviewInset(px) {
+        const controls = Main.overview?._overview?._controls;
+        if (!controls || this._overviewInset === px)
+            return;
+        try {
+            controls.margin_bottom = px;
+            this._overviewInset = px;
+        } catch (e) {
+            console.warn(`[SwipeBoard] overview inset: ${e.message}`);
+        }
+    }
+
     _removeChrome() {
         const lm = Main.layoutManager;
         if (this._inChrome) {
@@ -467,6 +483,7 @@ class SwipeBoard {
         this._releaseAllMods();
         this._releaseGameHeld();
         this._syncUnredirect(false);
+        this._setOverviewInset(0);
         this.actor.hide();
         this._removeChrome();
     }
@@ -574,6 +591,7 @@ class SwipeBoard {
         this.actor.set_size(w, h);
         this._width = w;
         this._height = h;
+        this._setOverviewInset(this._shown ? h : 0);
         this._buildKeys();
     }
 
