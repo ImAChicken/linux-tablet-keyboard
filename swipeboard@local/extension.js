@@ -585,7 +585,24 @@ class SwipeBoard {
     // Creates the actor for a key and registers it.
     _addKey(key, rowInfo, {fontScale = 0.4, gap = TUNING.gap, iconScale = 0.32} = {}) {
         const bin = new St.Bin({style_class: `sb-key ${key.cls ?? ''}`.trim()});
-        if (key.icon) {
+        if (key.icon && key.text) {
+            // icon with a caption underneath
+            const box = new St.BoxLayout({vertical: true, x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER});
+            box.add_child(new St.Icon({
+                icon_name: key.icon,
+                style_class: 'sb-key-icon',
+                icon_size: this._cssPx(Math.min(key.h * 0.34, key.w * 0.3), false),
+                x_align: Clutter.ActorAlign.CENTER,
+            }));
+            key.label = new St.Label({
+                text: key.text,
+                style: `font-size: ${this._cssPx(key.h * fontScale)}px; margin-top: 4px;`,
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            box.add_child(key.label);
+            bin.set_child(box);
+        } else if (key.icon) {
             bin.set_child(new St.Icon({
                 icon_name: key.icon,
                 style_class: 'sb-key-icon',
@@ -701,7 +718,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard'].includes(p) ? p : 'emoji';
+        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard', 'system'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -712,7 +729,7 @@ class SwipeBoard {
         const panel = this._sidePanel();
 
         const tabs = [['symbols', '?123'], ['numpad', 'F+NUM'], ['emoji', '☺'], ['emoticon', ':3'],
-            ['clipboard', '📋'], ['gamepad', '🎮']];
+            ['clipboard', '📋'], ['system', '🔊'], ['gamepad', '🎮']];
         // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
         // Tools sit at the panel's inner edge, next to the keyboard.
         const toolW = Math.min(topH * 1.6, sw * 0.08);
@@ -743,6 +760,8 @@ class SwipeBoard {
             this._buildSideSymbols(sx, y, sw, contentH);
         else if (panel === 'clipboard')
             this._buildClipboard(sx, y, sw, contentH);
+        else if (panel === 'system')
+            this._buildSystem(sx, y, sw, contentH);
         else if (panel === 'gamepad')
             this._buildGamepad(sx, y, sw, contentH, false);
         else
@@ -833,6 +852,51 @@ class SwipeBoard {
         });
         this._buildNumpad(x + keysW + 8, y, numW, h);
         this._updateModVisuals();
+    }
+
+    // 🔊 tab: volume, brightness, media and a few system actions. These are
+    // the standard media keys, so GNOME shows its usual volume / brightness
+    // pop-ups. Volume and brightness repeat while held.
+    _buildSystem(x, y, w, h) {
+        const rows = [
+            [['AudioLowerVolume', 'audio-volume-low-symbolic', 'Volume −', true],
+                ['AudioMute', 'audio-volume-muted-symbolic', 'Mute'],
+                ['AudioRaiseVolume', 'audio-volume-high-symbolic', 'Volume +', true],
+                ['AudioMicMute', 'microphone-sensitivity-muted-symbolic', 'Mic mute']],
+            [['MonBrightnessDown', 'display-brightness-symbolic', 'Brightness −', true],
+                ['MonBrightnessUp', 'display-brightness-symbolic', 'Brightness +', true],
+                ['@screenshot', 'camera-photo-symbolic', 'Screenshot'],
+                ['@lock', 'system-lock-screen-symbolic', 'Lock']],
+            [['AudioPrev', 'media-skip-backward-symbolic', 'Previous'],
+                ['AudioPlay', 'media-playback-start-symbolic', 'Play / Pause'],
+                ['AudioNext', 'media-skip-forward-symbolic', 'Next'],
+                ['AudioStop', 'media-playback-stop-symbolic', 'Stop']],
+        ];
+        const gw = Math.min(w, h / rows.length * 2.4 * 4);
+        const gx = x + (w - gw) / 2;
+        const cw = gw / 4, ch = h / rows.length;
+        rows.forEach((row, r) => row.forEach(([action, icon, text, repeat], c) => {
+            this._addSideKey({type: 'sysk', action, icon, text, repeat: !!repeat,
+                x: gx + c * cw, y: y + r * ch, w: cw, h: ch, cls: 'sb-mod sb-pad'}, {fontScale: 0.14});
+        }));
+    }
+
+    _systemAction(action) {
+        if (action === '@lock') {
+            Main.screenShield?.lock(true);
+            return;
+        }
+        if (action === '@screenshot') {
+            // get the keyboard out of the picture first
+            this.hide();
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+                this._sendKeyval(Clutter.KEY_Print);
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+        this._holdOpen();
+        this._sendKeyval(keyvalOf(action));
     }
 
     _buildNumpad(x, y, w, h) {
@@ -1975,6 +2039,16 @@ class SwipeBoard {
         return Clutter.EVENT_STOP;
     }
 
+    ownsEvent(event) {
+        const type = event.type();
+        const E = Clutter.EventType;
+        if (type === E.TOUCH_UPDATE || type === E.TOUCH_END || type === E.TOUCH_CANCEL)
+            return this._getPointer(sequenceId(event.get_event_sequence()))[1] !== null;
+        if (type === E.MOTION || type === E.BUTTON_RELEASE)
+            return this._pointers.has('mouse');
+        return false;
+    }
+
     _getPointer(id) {
         if (this._pointers.has(id))
             return [id, this._pointers.get(id)];
@@ -2046,6 +2120,19 @@ class SwipeBoard {
 
         if (key.type === 'char')
             this._showPreview(p);
+
+        if (key.type === 'sysk' && key.repeat) {
+            p.mode = 'sysrepeat';
+            this._systemAction(key.action);
+            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.repeatDelayMs, () => {
+                p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+                    this._systemAction(key.action);
+                    return GLib.SOURCE_CONTINUE;
+                });
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
 
         if (key.type.startsWith('pad-')) {
             p.mode = 'gpad';
@@ -2225,6 +2312,7 @@ class SwipeBoard {
             break;
         case 'cursor':
         case 'repeat':
+        case 'sysrepeat':
         case 'latched':
         case 'dropped':
             break;
@@ -2435,6 +2523,9 @@ class SwipeBoard {
             return;
         case 'capslock':
             this._setShift(this._shift === 'lock' ? 'off' : 'lock');
+            return;
+        case 'sysk':
+            this._systemAction(key.action);
             return;
         case 'kbmmode':
             this._kbmCombat = !this._kbmCombat;   // resync only: no key is sent
@@ -3109,6 +3200,7 @@ export default class SwipeBoardExtension extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._indicator);
 
         this._suppressBuiltinKeyboard();
+        this._forwardDialogEvents();
 
         this._connect(global.backend, 'last-device-changed', (_b, device) => {
             const type = device.get_device_type();
@@ -3159,6 +3251,7 @@ export default class SwipeBoardExtension extends Extension {
         this._signals = [];
 
         this._restoreBuiltinKeyboard();
+        this._restoreDialogEvents();
 
         this._indicator?.destroy();
         this._indicator = null;
@@ -3186,6 +3279,47 @@ export default class SwipeBoardExtension extends Extension {
         } catch (e) {
             console.warn(`[SwipeBoard] could not connect ${signal}: ${e.message}`);
         }
+    }
+
+    // System dialogs (Wi-Fi password, authentication…) grab all input and pass
+    // each event to Main.keyboard.maybeHandleEvent() so GNOME's own keyboard
+    // keeps working (see ui/modalDialog.js). Teach it about ours too: forward
+    // touches that land on SwipeBoard, or that belong to a touch it's tracking.
+    _forwardDialogEvents() {
+        const km = Main.keyboard;
+        if (!km || typeof km.maybeHandleEvent !== 'function')
+            return;
+        this._hadOwnMaybe = Object.prototype.hasOwnProperty.call(km, 'maybeHandleEvent');
+        this._origMaybe = km.maybeHandleEvent;
+        const orig = this._origMaybe;
+        km.maybeHandleEvent = event => {
+            const board = this._board;
+            if (board?.visible && board.actor) {
+                let actor = null;
+                try {
+                    actor = global.stage.get_event_actor(event);
+                } catch (e) {}
+                const onBoard = actor && (actor === board.actor || board.actor.contains(actor));
+                if (onBoard || board.ownsEvent(event)) {
+                    board.actor.event(event, true);
+                    board.actor.event(event, false);
+                    return true;
+                }
+            }
+            return orig.call(km, event);
+        };
+        this._maybePatched = true;
+    }
+
+    _restoreDialogEvents() {
+        if (!this._maybePatched)
+            return;
+        const km = Main.keyboard;
+        if (this._hadOwnMaybe)
+            km.maybeHandleEvent = this._origMaybe;
+        else
+            delete km.maybeHandleEvent;
+        this._maybePatched = false;
     }
 
     // GNOME pops up its own keyboard when the last input was a touchscreen.

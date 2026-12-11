@@ -34,7 +34,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         oneHand.add(this._combo(s, 'one-handed-side', 'Dock to', [['right', 'Right side'], ['left', 'Left side']]));
         oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
         oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
-            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'],
+            ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'], ['system', 'System (volume, brightness, media)'],
         ]));
 
         const padGroup = new Adw.PreferencesGroup({

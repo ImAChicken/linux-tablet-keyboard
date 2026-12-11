@@ -57,6 +57,7 @@
         <choice value="emoji"/>
         <choice value="emoticon"/>
         <choice value="clipboard"/>
+        <choice value="system"/>
         <choice value="gamepad"/>
       </choices>
       <default>"emoji"</default>
