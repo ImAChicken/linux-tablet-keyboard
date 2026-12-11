@@ -22,7 +22,7 @@ This is a personal project, built and tested on one machine. Other setups may wo
 - **Without the swipe setup**, tapping, suggestions from the dictionary, emoji and everything else still work; only swipe typing and learned words need the helper.
 - **Game controller** needs `./setup-gamepad.sh` (one-time, asks for sudo) so your user can create a virtual Xbox 360 pad.
 
-**Licences:** the FUTO Swipe model is under the FUTO Model Weights License, which allows personal use; it is downloaded by `setup-swipe.sh` and not stored in this repo. Emoji data comes from unicode-emoji-json (see `swipeboard@local/data/EMOJI-DATA-LICENSE`).
+**Licences:** SwipeBoard's own code is under the [0BSD licence](LICENSE): do anything with it, no credit needed. The FUTO Swipe model is under the FUTO Model Weights License, which allows personal use; it is downloaded by `setup-swipe.sh` and not stored in this repo. Emoji data comes from unicode-emoji-json (see `swipeboard@local/data/EMOJI-DATA-LICENSE`).
 
 ## Install
 
