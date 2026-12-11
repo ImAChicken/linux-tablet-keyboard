@@ -854,7 +854,7 @@ class SwipeBoard {
         this._updateModVisuals();
     }
 
-    // 🔊 tab: volume, brightness, media and a few system actions. These are
+    // 🔊 tab: volume, brightness, media and screenshot. These are
     // the standard media keys, so GNOME shows its usual volume / brightness
     // pop-ups. Volume and brightness repeat while held.
     _buildSystem(x, y, w, h) {
@@ -865,8 +865,7 @@ class SwipeBoard {
                 ['AudioMicMute', 'microphone-sensitivity-muted-symbolic', 'Mic mute']],
             [['MonBrightnessDown', 'display-brightness-symbolic', 'Brightness −', true],
                 ['MonBrightnessUp', 'display-brightness-symbolic', 'Brightness +', true],
-                ['@screenshot', 'camera-photo-symbolic', 'Screenshot'],
-                ['@lock', 'system-lock-screen-symbolic', 'Lock']],
+                ['@screenshot', 'camera-photo-symbolic', 'Screenshot']],
             [['AudioPrev', 'media-skip-backward-symbolic', 'Previous'],
                 ['AudioPlay', 'media-playback-start-symbolic', 'Play / Pause'],
                 ['AudioNext', 'media-skip-forward-symbolic', 'Next'],
@@ -874,18 +873,17 @@ class SwipeBoard {
         ];
         const gw = Math.min(w, h / rows.length * 2.4 * 4);
         const gx = x + (w - gw) / 2;
-        const cw = gw / 4, ch = h / rows.length;
-        rows.forEach((row, r) => row.forEach(([action, icon, text, repeat], c) => {
-            this._addSideKey({type: 'sysk', action, icon, text, repeat: !!repeat,
-                x: gx + c * cw, y: y + r * ch, w: cw, h: ch, cls: 'sb-mod sb-pad'}, {fontScale: 0.14});
-        }));
+        const ch = h / rows.length;
+        rows.forEach((row, r) => {
+            const cw = gw / row.length;   // each row fills the width
+            row.forEach(([action, icon, text, repeat], c) => {
+                this._addSideKey({type: 'sysk', action, icon, text, repeat: !!repeat,
+                    x: gx + c * cw, y: y + r * ch, w: cw, h: ch, cls: 'sb-mod sb-pad'}, {fontScale: 0.14});
+            });
+        });
     }
 
     _systemAction(action) {
-        if (action === '@lock') {
-            Main.screenShield?.lock(true);
-            return;
-        }
         if (action === '@screenshot') {
             // get the keyboard out of the picture first
             this.hide();
