@@ -2,6 +2,28 @@
 
 A Gboard-style on-screen keyboard for GNOME Shell 46 on Wayland (Zorin OS 18).
 
+## Tested on
+
+This is a personal project, built and tested on one machine. Other setups may work but haven't been tried.
+
+| | |
+|---|---|
+| Device | Microsoft Surface Laptop Studio, touchscreen at 200% scaling |
+| OS | Zorin OS 18.2 Core |
+| Desktop | GNOME Shell 46.0, Wayland session |
+| Kernel | 7.3.6-1-surface ([linux-surface](https://github.com/linux-surface/linux-surface)) |
+| Swipe helper | Python 3 venv: ExecuTorch 1.6.0 (runtime only, no PyTorch), numpy, wordfreq, symspellpy |
+| Swipe model | FUTO Swipe `honorable_sturgeon` fp32, from [futo-org/futo-swipe](https://huggingface.co/futo-org/futo-swipe) |
+
+**What to expect elsewhere**
+- **Other GNOME versions:** only Shell 46 is supported. The extension patches some GNOME Shell internals: the built-in on-screen keyboard, modal dialogs, and the Activities overview margin. These change between releases, so 45 and 47+ will need code changes.
+- **X11:** not supported. Typing goes through GNOME's Wayland input method.
+- **Other distros on GNOME 46** (Ubuntu 24.04, for example) should behave the same, but haven't been tested.
+- **Without the swipe setup**, tapping, suggestions from the dictionary, emoji and everything else still work; only swipe typing and learned words need the helper.
+- **Game controller** needs `./setup-gamepad.sh` (one-time, asks for sudo) so your user can create a virtual Xbox 360 pad.
+
+**Licences:** the FUTO Swipe model is under the FUTO Model Weights License, which allows personal use; it is downloaded by `setup-swipe.sh` and not stored in this repo. Emoji data comes from unicode-emoji-json (see `swipeboard@local/data/EMOJI-DATA-LICENSE`).
+
 ## Install
 
 ```bash

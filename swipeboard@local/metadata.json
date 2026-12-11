@@ -1,10 +1,11 @@
 {
   "uuid": "swipeboard@local",
   "name": "SwipeBoard",
-  "description": "A Gboard-style on-screen keyboard for touchscreens: swipe typing, suggestions, emoji, emoticons and GIFs.",
+  "description": "A Gboard-style on-screen keyboard for touchscreens: swipe typing, suggestions, emoji, emoticons, one-handed mode and an on-screen game controller.",
   "shell-version": [
     "46"
   ],
   "version": 3,
-  "settings-schema": "org.gnome.shell.extensions.swipeboard"
+  "settings-schema": "org.gnome.shell.extensions.swipeboard",
+  "url": "https://github.com/ImAChicken/linux-tablet-keyboard"
 }
