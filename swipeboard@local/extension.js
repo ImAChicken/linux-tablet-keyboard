@@ -864,25 +864,60 @@ class SwipeBoard {
                 ['AudioMicMute', 'microphone-sensitivity-muted-symbolic', 'Mic mute']],
             [['MonBrightnessDown', 'display-brightness-symbolic', 'Brightness −', true],
                 ['MonBrightnessUp', 'display-brightness-symbolic', 'Brightness +', true],
-                ['@screenshot', 'camera-photo-symbolic', 'Screenshot']],
+                ['@screenshot', 'camera-photo-symbolic', 'Screenshot'],
+                this._rotationLocked()
+                    ? ['@rotation', 'rotation-locked-symbolic', 'Rotation locked', false, true]
+                    : ['@rotation', 'rotation-allowed-symbolic', 'Rotation auto']],
             [['AudioPrev', 'media-skip-backward-symbolic', 'Previous'],
                 ['AudioPlay', 'media-playback-start-symbolic', 'Play / Pause'],
                 ['AudioNext', 'media-skip-forward-symbolic', 'Next'],
                 ['AudioStop', 'media-playback-stop-symbolic', 'Stop']],
+            [['@back', 'go-previous-symbolic', 'Back'],
+                ['@forward', 'go-next-symbolic', 'Forward']],
         ];
         const gw = Math.min(w, h / rows.length * 2.4 * 4);
         const gx = x + (w - gw) / 2;
         const ch = h / rows.length;
         rows.forEach((row, r) => {
             const cw = gw / row.length;   // each row fills the width
-            row.forEach(([action, icon, text, repeat], c) => {
+            row.forEach(([action, icon, text, repeat, active], c) => {
                 this._addSideKey({type: 'sysk', action, icon, text, repeat: !!repeat,
-                    x: gx + c * cw, y: y + r * ch, w: cw, h: ch, cls: 'sb-mod sb-pad'}, {fontScale: 0.14});
+                    x: gx + c * cw, y: y + r * ch, w: cw, h: ch,
+                    cls: `sb-mod sb-pad ${active ? 'sb-pad-on' : ''}`}, {fontScale: 0.14});
             });
         });
     }
 
+    // GNOME's rotation lock (the same switch as in quick settings)
+    _rotationSettings() {
+        if (this._rotSettings === undefined) {
+            const id = 'org.gnome.settings-daemon.peripherals.touchscreen';
+            const src = Gio.SettingsSchemaSource.get_default();
+            this._rotSettings = src?.lookup(id, true) ? new Gio.Settings({schema_id: id}) : null;
+        }
+        return this._rotSettings;
+    }
+
+    _rotationLocked() {
+        return this._rotationSettings()?.get_boolean('orientation-lock') ?? false;
+    }
+
     _systemAction(action) {
+        if (action === '@rotation') {
+            const rs = this._rotationSettings();
+            if (!rs) {
+                this._flash('Rotation lock isn\'t available on this system');
+                return;
+            }
+            rs.set_boolean('orientation-lock', !rs.get_boolean('orientation-lock'));
+            this._buildKeys();
+            return;
+        }
+        if (action === '@back' || action === '@forward') {
+            this._holdOpen();
+            this._sendCombo(Clutter.KEY_Alt_L, action === '@back' ? Clutter.KEY_Left : Clutter.KEY_Right);
+            return;
+        }
         if (action === '@screenshot') {
             // get the keyboard out of the picture first
             this.hide();
@@ -2141,6 +2176,23 @@ class SwipeBoard {
         if (key.type === 'char')
             this._showPreview(p);
 
+        // Hold the space bar: it becomes a trackpad for the text cursor.
+        if (key.type === 'space') {
+            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this.cfg.longPressMs, () => {
+                p.timer = 0;
+                if (p.mode === 'tap') {
+                    p.mode = 'cursorpad';
+                    p.padX = p.x;
+                    p.padY = p.y;
+                    key.actor.add_style_class_name('sb-active');
+                    this._history = '';
+                    this._lastSwipe = null;
+                    this._showMessage('✥  Cursor — slide to move, lift to stop');
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+
         if (key.type === 'keyval' && key.repeat) {
             p.mode = 'sysrepeat';
             const fire = () => {
@@ -2244,7 +2296,27 @@ class SwipeBoard {
         // Slide on the space bar to move the cursor (Gboard trick).
         if (p.key.type === 'space') {
             const step = this._unit * 0.35;
+            if (p.mode === 'cursorpad') {
+                // both directions: arrow keys per step travelled
+                const vstep = this._rowUnit * 0.55;
+                const fire = (n, pos, neg) => {
+                    for (let i = 0; i < Math.abs(n); i++)
+                        this._sendKeyval(n > 0 ? pos : neg);
+                };
+                const nx = Math.trunc((x - p.padX) / step);
+                const ny = Math.trunc((y - p.padY) / vstep);
+                if (nx) {
+                    fire(nx, Clutter.KEY_Right, Clutter.KEY_Left);
+                    p.padX += nx * step;
+                }
+                if (ny) {
+                    fire(ny, Clutter.KEY_Down, Clutter.KEY_Up);
+                    p.padY += ny * vstep;
+                }
+                return;
+            }
             if (p.mode === 'tap' && Math.abs(dx) > step) {
+                this._clearTimer(p);
                 p.mode = 'cursor';
                 p.cursorBase = p.startX;
                 this._history = '';
@@ -2341,6 +2413,10 @@ class SwipeBoard {
         case 'holdmod':
             this._releaseHeld(p);
             break;
+        case 'cursorpad':
+            p.key.actor?.remove_style_class_name('sb-active');
+            this._hideMessage();
+            break;
         case 'worddel':
             for (let i = 0; i < (p.words ?? 0); i++)
                 this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_BackSpace);
@@ -2382,7 +2458,7 @@ class SwipeBoard {
             this._releaseHeld(p, false);
         if (p.mode === 'gpad')
             this._padRelease(p);
-        if (p.mode === 'worddel')
+        if (p.mode === 'worddel' || p.mode === 'cursorpad')
             this._hideMessage();
         if (!this._pointers.size)
             this._releaseStrayHeld();

@@ -54,7 +54,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   a @ · s # · d & · f * · g - · h + · j = · k ( · l ) · z _ · x $ · c " · v ' · b : · n ; · m /
   and q–p give % ^ ~ | [ ] < > { }, or the digits 1–0 when the number row is off.
   Hold and let go to type the symbol, or slide sideways to accents. You can turn this off in settings.
-- **Slide along the space bar** to move the cursor. **Double-tap space** for ". ".
+- **Slide along the space bar** to move the cursor. **Hold the space bar** and it becomes a trackpad for the text cursor:
+  slide in any direction, and lift to stop. Hold Shift on the side panel while you do it to select text. **Double-tap space** for ". ".
 - **Hold backspace** to delete. After about a second it speeds up to whole words. **Slide left from backspace** to choose how many
   words to delete: the bar shows "Delete 3 words", they go when you let go, and sliding back cancels. You can turn this off in settings.
 - **?123** and **=\\<** open the symbol pages. **⌄** hides the keyboard.
@@ -77,7 +78,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   and a laptop-style block on its left edge: **Tab**, **Caps**, **Shift**, then **Ctrl · Super · Alt**. Those modifiers work like real keys:
   hold Ctrl and tap C, on either keypad. Tap Super on its own to open the overview), **F+NUM** (F-keys, navigation, modifiers and a number pad), **☺** (full emoji picker),
   **:3** (emoticons), **📋** (the same Tab · Caps · Shift · Ctrl · Super · Alt column, Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it),
-  **🔊** (volume −/mute/+, mic mute, brightness −/+, previous/play/next/stop and screenshot; volume and brightness
+  **🔊** (volume −/mute/+, mic mute, brightness −/+, screenshot, rotation lock, previous/play/next/stop, and Back / Forward
+  for the browser and file manager; volume and brightness
   repeat while held) and **🎮** (the game controller, full width).
   Copied text is kept in memory only, and copies that a password manager marks as secret are skipped.
 

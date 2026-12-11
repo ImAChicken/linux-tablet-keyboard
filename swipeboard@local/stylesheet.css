@@ -137,3 +137,7 @@
 .sb-key.sb-pad.sb-pad-combat.sb-pressed { background-color: #8c3b36; color: #ffffff; }
 .sb-theme-light .sb-key.sb-pad.sb-pad-combat { background-color: #f6d6d4; color: #8c1d18; }
 .sb-key.sb-gap { background-color: transparent; box-shadow: none; }
+.sb-key.sb-pad.sb-pad-on { background-color: #8ab4f8; color: #1e1f22; }
+.sb-theme-light .sb-key.sb-pad.sb-pad-on { background-color: #1a73e8; color: #ffffff; }
+.sb-key.sb-active { background-color: #4a4b50; }
+.sb-theme-light .sb-key.sb-active { background-color: #bdc1c6; }
