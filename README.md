@@ -87,7 +87,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - While you tap, the bar shows **completions**. After a space it shows **next-word predictions**.
 - Guesses use the previous word for context, and learn the words you use. Learned words stay on
   this computer and are never used in password fields. You can wipe them in settings.
-- No autocorrect: what you tap is what you get.
+- No autocorrect: what you tap is what you get. The one exception: a lone **i** becomes **I** when you finish the word
+  (also i'm, i'll, i've and i'd). You can turn this off with "Capitalise I" in settings.
 
 **Emoji and emoticons**
 - **☺** opens emoji. The tabs along the top pick a category, and 🕘 shows your recent ones.

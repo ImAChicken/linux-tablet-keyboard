@@ -55,6 +55,7 @@ const SETTINGS = {
     'require-tablet-mode': ['requireTabletMode', 'boolean'],
     'resize-windows': ['resizeWindows', 'boolean'],
     'auto-capitalize': ['autoCapitalize', 'boolean'],
+    'capitalize-i': ['capitalizeI', 'boolean'],
     'double-space-period': ['doubleSpacePeriod', 'boolean'],
     'key-preview': ['keyPreview', 'boolean'],
     'long-press-ms': ['longPressMs', 'int'],
@@ -517,6 +518,7 @@ class SwipeBoard {
 
         this._sensitive = secretPurposes.includes(purpose) || !!(hints & (H.PRIVATE ?? 0));
         this._autoCap = this.cfg.autoCapitalize && !noCapPurposes.includes(purpose);
+        this._capIAllowed = !noCapPurposes.includes(purpose);
         if (!full)
             return;
         if (this._target === 'app' && !PANEL_LAYERS.includes(this._layer))
@@ -2636,7 +2638,7 @@ class SwipeBoard {
             // Sent as one commit so GNOME doesn't merge away the space.
             if (swiped && /[\p{L}\p{N}]/u.test(ch) && this._history.endsWith(swiped.word))
                 this._commit(` ${ch}`);
-            else
+            else if (!(/[.,!?;:)\]}"]/.test(ch) && this._fixLoneI(ch)))
                 this._commit(ch);
             if (this._shift === 'once')
                 this._setShift('off');
@@ -2648,6 +2650,7 @@ class SwipeBoard {
             break;
         case 'enter':
             this._learnCurrentWord();
+            this._fixLoneI('');
             this._sendKeyval(Clutter.KEY_Return);
             this._history = '\n';
             this._clearSuggestions();
@@ -2685,6 +2688,11 @@ class SwipeBoard {
     _typeSpace() {
         this._learnCurrentWord();
         const now = nowMs();
+        if (this._fixLoneI(' ')) {
+            this._lastSpace = now;
+            this._requestPredictions();
+            return;
+        }
         if (this.cfg.doubleSpacePeriod && this._lastSpace && now - this._lastSpace < TUNING.doubleSpaceMs &&
             /[\p{L}\p{N}] $/u.test(this._history)) {
             // double space -> ". "
@@ -2697,6 +2705,27 @@ class SwipeBoard {
         if (this._autoCap && this._shift === 'off' && /[.!?] $/.test(this._history))
             this._setShift('once');
         this._requestPredictions();
+    }
+
+    // A lone "i" (or i'm / i'll / i've / i'd) typed by tapping becomes "I"
+    // when the word ends. Replaces it together with the space / punctuation
+    // that ended it, as one set of key presses so nothing arrives out of order.
+    _fixLoneI(boundary) {
+        if (!this.cfg.capitalizeI || !this._capIAllowed || this._sensitive || this._target !== 'app')
+            return false;
+        const m = this._history.match(/(?:^|[^\p{L}\p{N}'’])(i(?:['’](?:m|ll|ve|d))?)$/u);
+        if (!m)
+            return false;
+        const word = m[1];
+        // Typed at the very start of what we know about: make sure the app's text
+        // doesn't continue a longer word (e.g. history reset in the middle of "hi").
+        if (this._history.length === word.length) {
+            const before = this._textBefore();
+            if (before !== null && /[\p{L}\p{N}]$/u.test(before.slice(0, before.length - word.length)))
+                return false;
+        }
+        this._replaceBefore([...word].length, `I${word.slice(1)}${boundary}`);
+        return true;
     }
 
     _backspace(first = false) {

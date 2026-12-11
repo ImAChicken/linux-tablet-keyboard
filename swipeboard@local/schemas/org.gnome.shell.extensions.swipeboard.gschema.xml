@@ -102,6 +102,10 @@
       <default>true</default>
       <summary>Capitalise the first letter of sentences</summary>
     </key>
+    <key name="capitalize-i" type="b">
+      <default>true</default>
+      <summary>Turn a lone "i" (and i'm, i'll, i've, i'd) into "I"</summary>
+    </key>
     <key name="double-space-period" type="b">
       <default>true</default>
       <summary>Double-tap space to type a full stop</summary>

@@ -62,6 +62,8 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         behave.add(this._switch(s, 'require-tablet-mode', 'Only in tablet mode', 'Don\'t pop up automatically while the keyboard cover is attached'));
         behave.add(this._switch(s, 'resize-windows', 'Push windows up', 'Instead of covering the bottom of the screen'));
         behave.add(this._switch(s, 'auto-capitalize', 'Auto-capitalisation', 'Capital letter at the start of sentences'));
+        behave.add(this._switch(s, 'capitalize-i', 'Capitalise "I"',
+            'A lone "i" becomes "I" when you finish the word (also i\'m, i\'ll, i\'ve, i\'d)'));
         behave.add(this._switch(s, 'double-space-period', 'Double-space full stop', 'Tap space twice to type ". "'));
         behave.add(this._switch(s, 'long-press-symbols', 'Hold keys for symbols',
             'Gboard layout: hold a for @, s for #, m for / … (shown in each key\'s corner)'));
