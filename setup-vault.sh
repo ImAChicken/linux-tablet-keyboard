@@ -98,6 +98,14 @@ fi
 if [ "$login_ok" = 0 ]; then
   echo "Login failed:"
   echo "$login_out" | tail -3 | sed 's/^/  /'
+  if grep -q 'error: 400' <<<"$login_out"; then
+    echo
+    echo "This usually means Bitwarden's \"new device\" email check, which rbw can't answer."
+    echo "It only applies to accounts without two-step login. To fix it:"
+    echo "  1. vault.bitwarden.com → Settings → Security → Two-step login → Authenticator app"
+    echo "  2. Scan the QR code with an authenticator app on your phone, and save the recovery code"
+    echo "  3. Run this script again; it will ask for the 6-digit code after your master password"
+  fi
   echo "Note: rbw supports authenticator-app, email and YubiKey OTP two-step login, but not passkeys or Duo."
   exit 1
 fi
