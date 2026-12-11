@@ -939,9 +939,9 @@ class SwipeBoard {
 
     _buildClipboard(x, y, w, h) {
         // modifier column on the left, like the ?123 tab
-        const colW = this._buildModColumn(x, y, w, h);
-        x += colW + 8;
-        w -= colW + 8;
+        const modW = this._buildModColumn(x, y, w, h);
+        x += modW + 8;
+        w -= modW + 8;
 
         // action row: work on whatever is selected in the app
         const barH = this._rowUnit * 0.85;
