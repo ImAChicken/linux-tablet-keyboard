@@ -111,6 +111,12 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
     - The **look pad moves the mouse** directly: drag to turn the camera. Set the speed with "Look speed" in settings.
     - Also: 🖱 Left (attack/use) and 🖱 Right (heavy/break), Space (jump), Shift, Ctrl, Q, E, F and R, I, M, X, Alt (quick, held),
       Esc, 1–0, Tab (lock on), the mouse wheel (previous/next tool) and F5.
+    - It follows **combat mode**: tapping **R** switches the layout along with the game.
+      - **In combat:** the top row becomes **1–3 Use X/Y/B** and **4–6 Next X/Y/B**, the mouse buttons read Attack and Heavy,
+        X (swap set) appears, and Tab (lock on) gets a big button.
+      - **Out of combat:** the top row is the 1–0 hotbar, with Use · Place and Break, the wheel buttons, and T (turn piece).
+      - If the layout ever gets out of step with the game (after a game-mode change, or an R pressed on a physical keyboard),
+        tap the **Explore / ⚔ Combat** indicator. It switches only the on-screen layout, without sending R.
 - The keyboard stays pinned automatically while the controller is up, and goes back to normal when you return with **ABC**.
 
 ## Settings

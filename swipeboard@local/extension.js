@@ -1197,8 +1197,12 @@ class SwipeBoard {
                 return key;
             }
             : (k, o) => this._addSideKey(k, o);
-        const key = (name, label, kx, ky, kw, kh, extra = 'sb-mod sb-pad', fs = 0.22) =>
-            add({type: 'pad-key', key: name, text: label, x: kx, y: ky, w: kw, h: kh, cls: extra}, {fontScale: fs});
+        const key = (name, label, kx, ky, kw, kh, extra = 'sb-mod sb-pad', fs = 0.22, props = {}) =>
+            add({type: 'pad-key', key: name, text: label, x: kx, y: ky, w: kw, h: kh, cls: extra, ...props},
+                {fontScale: fs});
+        // Follows the game's combat stance (R toggles it in Survival; see
+        // entity/PlayerController.h). The ⇄ chip resyncs without sending R.
+        const combat = !!this._kbmCombat;
         const mouse = (button, label, kx, ky, kw, kh) =>
             add({type: 'pad-mouse', button, text: label, x: kx, y: ky, w: kw, h: kh, cls: 'sb-mod sb-pad sb-pad-mouse'},
                 {fontScale: 0.2});
@@ -1208,15 +1212,21 @@ class SwipeBoard {
             cells.forEach((c, i) => c && c(gx + (i % cols) * cw, gy + Math.floor(i / cols) * ch, cw, ch));
         };
 
-        // top strip: Esc · 1 2 3 4 5 6 7 8 9 0 · Tab (lock on) · layout switch
+        // top strip: Esc · number keys (hotbar, or the combat slots) · Tab · mode · layout
         const sh = Math.max(h * 0.18, 36);
-        const escW = w * 0.07, tabW = w * 0.09, layW = w * 0.11;
+        const escW = w * 0.07, tabW = w * 0.09, modeW = w * 0.1, layW = w * 0.1;
         key('Escape', 'Esc', x, y, escW, sh, 'sb-mod sb-pad', 0.3);
-        const numW = (w - escW - tabW - layW) / 10;
-        [...'1234567890'].forEach((d, i) => key(d, d, x + escW + i * numW, y, numW, sh, 'sb-mod sb-pad', 0.38));
-        key('Tab', 'Tab\nLock on', x + w - tabW - layW, y, tabW, sh);
-        add({type: 'padlayout', text: 'Layout:\nVoxelRPG K+M ⇄', x: x + w - layW, y, w: layW, h: sh, cls: 'sb-tool'},
-            {fontScale: 0.18});
+        const nums = combat
+            ? [['1', '1\nUse X'], ['2', '2\nUse Y'], ['3', '3\nUse B'], ['4', '4\nNext X'], ['5', '5\nNext Y'], ['6', '6\nNext B']]
+            : [...'1234567890'].map(d => [d, d]);
+        const numW = (w - escW - tabW - modeW - layW) / nums.length;
+        nums.forEach(([d, label], i) => key(d, label, x + escW + i * numW, y, numW, sh,
+            combat ? 'sb-mod sb-pad sb-pad-combat' : 'sb-mod sb-pad', combat ? 0.22 : 0.38));
+        key('Tab', 'Tab\nLock on', x + w - tabW - modeW - layW, y, tabW, sh);
+        add({type: 'kbmmode', text: combat ? '⚔ Combat\n⇄' : 'Explore\n⇄', x: x + w - modeW - layW, y, w: modeW, h: sh,
+            cls: combat ? 'sb-tool sb-active' : 'sb-tool'}, {fontScale: 0.2});
+        add({type: 'padlayout', text: 'Layout:\nK+M ⇄', x: x + w - layW, y, w: layW, h: sh, cls: 'sb-tool'},
+            {fontScale: 0.2});
 
         // main area: WASD stick | actions | menus | look pad | mouse + jump
         const zy = y + sh + 6;
@@ -1244,19 +1254,21 @@ class SwipeBoard {
             (a, b, c, d) => key('q', 'Q\nBlock', a, b, c, d),
             (a, b, c, d) => key('e', 'E\nInteract', a, b, c, d),
             (a, b, c, d) => key('f', 'F\nLedge', a, b, c, d),
-            (a, b, c, d) => key('r', 'R\nDraw ⚔', a, b, c, d),
+            (a, b, c, d) => key('r', combat ? 'R\nSheathe' : 'R\nDraw ⚔', a, b, c, d,
+                combat ? 'sb-mod sb-pad sb-pad-combat' : 'sb-mod sb-pad', 0.22, {toggleCombat: true}),
         ], cx, zy, actW, zh, 2);
         cx += actW;
 
         grid([
             (a, b, c, d) => key('i', 'I\nInventory', a, b, c, d),
             (a, b, c, d) => key('m', 'M\nMap', a, b, c, d),
-            (a, b, c, d) => key('x', 'X\nSwap set', a, b, c, d),
+            combat ? (a, b, c, d) => key('x', 'X\nSwap set', a, b, c, d)
+                : (a, b, c, d) => key('t', 'T\nTurn piece', a, b, c, d),
             (a, b, c, d) => key('Alt_L', 'Alt (hold)\nQuick', a, b, c, d),
             withNav ? (a, b, c, d) => add({...SPECIAL.ABC, x: a, y: b, w: c, h: d}, {fontScale: 0.3})
                 : (a, b, c, d) => key('F5', 'F5\nView', a, b, c, d),
             withNav ? (a, b, c, d) => add({...SPECIAL.HIDE, x: a, y: b, w: c, h: d}, {})
-                : (a, b, c, d) => key('t', 'T\nTurn piece', a, b, c, d),
+                : (a, b, c, d) => key('c', 'C\nWalls', a, b, c, d),
         ], cx, zy, menuW, zh, 2);
         cx += menuW;
 
@@ -1266,12 +1278,16 @@ class SwipeBoard {
 
         // right: mouse buttons, wheel (prev / next tool), view, and a big Jump
         const r1 = zh * 0.4, r2 = zh * 0.22, r3 = zh - r1 - r2;
-        mouse(Clutter.BUTTON_PRIMARY, '🖱 Left\nAttack · Use', cx, zy, rightW / 2, r1);
-        mouse(Clutter.BUTTON_SECONDARY, '🖱 Right\nHeavy · Break', cx + rightW / 2, zy, rightW / 2, r1);
-        add({type: 'pad-wheel', dir: -1, text: '▲ prev tool', x: cx, y: zy + r1, w: rightW / 3, h: r2, cls: 'sb-mod sb-pad'},
-            {fontScale: 0.22});
-        add({type: 'pad-wheel', dir: 1, text: '▼ next tool', x: cx + rightW / 3, y: zy + r1, w: rightW / 3, h: r2,
-            cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+        mouse(Clutter.BUTTON_PRIMARY, combat ? '🖱 Left\nAttack' : '🖱 Left\nUse · Place', cx, zy, rightW / 2, r1);
+        mouse(Clutter.BUTTON_SECONDARY, combat ? '🖱 Right\nHeavy' : '🖱 Right\nBreak', cx + rightW / 2, zy, rightW / 2, r1);
+        if (combat) {
+            key('Tab', 'Tab · Lock on', cx, zy + r1, rightW * 2 / 3, r2, 'sb-mod sb-pad sb-pad-combat');
+        } else {
+            add({type: 'pad-wheel', dir: -1, text: '▲ prev tool', x: cx, y: zy + r1, w: rightW / 3, h: r2,
+                cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+            add({type: 'pad-wheel', dir: 1, text: '▼ next tool', x: cx + rightW / 3, y: zy + r1, w: rightW / 3, h: r2,
+                cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+        }
         key('F5', 'F5 view', cx + 2 * rightW / 3, zy + r1, rightW / 3, r2);
         key('space', 'Space\nJump', cx, zy + r1 + r2, rightW, r3, 'sb-pad-face sb-pad-a', 0.22);
     }
@@ -1543,6 +1559,10 @@ class SwipeBoard {
         case 'pad-mouse':
             if (p.gameId && this._gameHeld.has(p.gameId))
                 this._gameKey(p.gameId, false);
+            if (k.toggleCombat && p.mode === 'gpad') {
+                this._kbmCombat = !this._kbmCombat;
+                this._kbmDirty = true;     // relabel once no finger is down
+            }
             break;
         case 'pad-wasd':
             this._wasdUpdate(p, 0, 0, 0);
@@ -2213,6 +2233,10 @@ class SwipeBoard {
         }
         if (!this._pointers.size)
             this._releaseStrayHeld();
+        if (this._kbmDirty && !this._pointers.size) {
+            this._kbmDirty = false;
+            this._buildKeys();
+        }
     }
 
     _cancel(id) {
@@ -2234,6 +2258,10 @@ class SwipeBoard {
             this._hideMessage();
         if (!this._pointers.size)
             this._releaseStrayHeld();
+        if (this._kbmDirty && !this._pointers.size) {
+            this._kbmDirty = false;
+            this._buildKeys();
+        }
     }
 
     _holdingKeys() {
@@ -2407,6 +2435,10 @@ class SwipeBoard {
             return;
         case 'capslock':
             this._setShift(this._shift === 'lock' ? 'off' : 'lock');
+            return;
+        case 'kbmmode':
+            this._kbmCombat = !this._kbmCombat;   // resync only: no key is sent
+            this._buildKeys();
             return;
         case 'padlayout': {
             const order = ['standard', 'voxelrpg', 'voxelkbm'];
