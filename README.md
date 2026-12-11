@@ -14,7 +14,6 @@ This is a personal project, built and tested on one machine. Other setups may wo
 | Kernel | 7.3.6-1-surface ([linux-surface](https://github.com/linux-surface/linux-surface)) |
 | Swipe helper | Python 3 venv: ExecuTorch 1.6.0 (runtime only, no PyTorch), numpy, wordfreq, symspellpy |
 | Swipe model | FUTO Swipe `honorable_sturgeon` fp32, from [futo-org/futo-swipe](https://huggingface.co/futo-org/futo-swipe) |
-| Bitwarden | rbw 1.15 or newer (needed for the 🔑 tab only) |
 
 **What to expect elsewhere**
 - **Other GNOME versions:** only Shell 46 is supported. The extension patches some GNOME Shell internals: the built-in on-screen keyboard, modal dialogs, and the Activities overview margin. These change between releases, so 45 and 47+ will need code changes.
@@ -103,7 +102,7 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   **:3** (emoticons), **📋** (the same Tab · Caps · Shift · Ctrl · Super · Alt column, Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it),
   **🔊** (volume −/mute/+, mic mute, brightness −/+, screenshot, rotation lock, previous/play/next/stop, and Back / Forward
   for the browser and file manager; volume and brightness
-  repeat while held), **🔑** (Bitwarden logins, see below) and **🎮** (the game controller, full width).
+  repeat while held) and **🎮** (the game controller, full width).
   Copied text is kept in memory only, and copies that a password manager marks as secret are skipped.
 
 **Swipe and suggestions**
@@ -120,29 +119,6 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   **Swipe sideways** or use ‹ › to turn pages. **Long-press** an emoji for skin tones.
 - **:3** opens emoticons and kaomoji, like >//<, uwu and (╯°□°)╯︵ ┻━┻. ★ holds your own, which you add in settings.
 - For GIFs, use the app's own GIF picker (Discord, Telegram and others have one).
-
-**Bitwarden logins 🔑**
-- One-time setup: `./setup-vault.sh` (no logout needed). It installs [rbw](https://github.com/doy/rbw), an unofficial
-  Bitwarden client, checks the download's signature, and logs in to your account. Bitwarden may ask you to
-  register the device first with your personal API key (Settings → Security → Keys on bitwarden.com); the script walks you through it.
-  rbw handles authenticator-app, email and YubiKey OTP two-step login, but not passkeys or Duo.
-- **🔑** is a tab beside the one-handed keyboard, and a button on the emoji page's bottom row at full width.
-  Tap **Unlock Bitwarden** and type your master password in the window that opens (the keyboard works there).
-- Logins for the window you're in come first, marked ★: the site is matched from the page title (GitHub, Discord…).
-  **🔎 Search logins** filters by name, username or website as you type on the keyboard.
-- Tap a login for **Username**, **Password**, **Username ⇥ Password**, **Fill & sign in ⏎** and **2FA code**.
-  Put the cursor in the username box first; in a password box, "fill login" types just the password.
-- **In a password or email box**, the suggestion bar offers this site's logins (🔑 GitHub). One tap fills the password,
-  or the username in an email box. When the vault is locked, it offers 🔑 Unlock Bitwarden instead.
-- **Safety:**
-  - A login that isn't saved for the current window needs a **second tap**, which shows the window's name, so it can't go to the wrong place by accident.
-  - Passwords are typed straight into the app as key presses. They're never put on the clipboard, shown, saved, added to
-    suggestions or learned words, or written to the logs, and they're dropped from memory right after.
-  - If the window changes while a password is being fetched, nothing is typed.
-  - The vault **locks after 5 minutes unused** (change it in settings), whenever the screen locks, and with the 🔒 button.
-    rbw itself also forgets the keys after 15 minutes as a backstop.
-  - While it's unlocked, other programs running as you could also ask rbw for passwords. That's the trade-off for convenience.
-- If Caps Lock is on (on a physical keyboard), filling stops and tells you, so passwords don't come out in the wrong case.
 
 **Game controller 🎮**
 - A virtual **Xbox 360 controller**. Games, Steam and Proton see it as a real wired Xbox pad.
@@ -177,8 +153,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 
 Open **Extensions** (or Extension Manager), find SwipeBoard and click the ⚙ button.
 You can also run `gnome-extensions prefs swipeboard@local`.
-It covers theme (dark, light or black), height, number row, key preview, auto-show, suggestions, learning,
-Bitwarden (lock time, logins in password fields) and your own emoticons. Changes apply immediately.
+It covers theme (dark, light or black), height, number row, key preview, auto-show, suggestions, learning
+and your own emoticons. Changes apply immediately.
 
 ## Test without logging out
 
@@ -195,7 +171,6 @@ journalctl -f -o cat /usr/bin/gnome-shell | grep -i swipeboard
 - **GNOME's own keyboard still appears:** check Settings › Accessibility › Typing › Screen Keyboard is off.
 
 - **Swipe says "not set up" or "model missing":** run `./setup-swipe.sh` again and read its output.
-- **🔑 says Bitwarden isn't set up or logged in:** run `./setup-vault.sh`. `./doctor.sh` checks rbw too.
 - **Swipe guesses are poor:** run `~/.local/share/swipeboard/venv/bin/python3 -I ~/.local/share/gnome-shell/extensions/swipeboard@local/helper/swipeboard_helper.py --selftest`
   and send me the output along with a few examples of what you swiped and what it typed.
 
@@ -204,7 +179,5 @@ journalctl -f -o cat /usr/bin/gnome-shell | grep -i swipeboard
 ```bash
 gnome-extensions disable swipeboard@local
 rm -rf ~/.local/share/gnome-shell/extensions/swipeboard@local ~/.local/share/swipeboard
-# Bitwarden tab, if you set it up:
-rbw purge; sudo apt remove rbw
 ```
 
