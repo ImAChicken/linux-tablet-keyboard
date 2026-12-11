@@ -858,6 +858,8 @@ class SwipeBoard {
     // pop-ups. Volume and brightness repeat while held.
     _buildSystem(x, y, w, h) {
         const rows = [
+            [['@back', 'go-previous-symbolic', 'Back'],
+                ['@forward', 'go-next-symbolic', 'Forward']],
             [['AudioLowerVolume', 'audio-volume-low-symbolic', 'Volume −', true],
                 ['AudioMute', 'audio-volume-muted-symbolic', 'Mute'],
                 ['AudioRaiseVolume', 'audio-volume-high-symbolic', 'Volume +', true],
@@ -872,8 +874,6 @@ class SwipeBoard {
                 ['AudioPlay', 'media-playback-start-symbolic', 'Play / Pause'],
                 ['AudioNext', 'media-skip-forward-symbolic', 'Next'],
                 ['AudioStop', 'media-playback-stop-symbolic', 'Stop']],
-            [['@back', 'go-previous-symbolic', 'Back'],
-                ['@forward', 'go-next-symbolic', 'Forward']],
         ];
         const gw = Math.min(w, h / rows.length * 2.4 * 4);
         const gx = x + (w - gw) / 2;
