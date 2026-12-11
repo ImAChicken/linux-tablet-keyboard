@@ -61,6 +61,7 @@ const SETTINGS = {
     'long-press-symbols': ['longPressSymbols', 'boolean'],
     'backspace-swipe': ['backspaceSwipe', 'boolean'],
     'pad-layout': ['padLayout', 'string'],
+    'look-speed': ['lookSpeed', 'double'],
     'show-swipe-trail': ['showSwipeTrail', 'boolean'],
     'word-completions': ['wordCompletions', 'boolean'],
     'next-word': ['nextWord', 'boolean'],
@@ -283,6 +284,9 @@ class SwipeBoard {
 
         const seat = Clutter.get_default_backend().get_default_seat();
         this._vdev = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+        // a virtual mouse, for the keyboard-and-mouse game layout
+        this._vptr = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+        this._gameHeld = new Map();     // 'k<keyval>' / 'm<button>' -> held by the game layout
 
         // Recently copied text, kept in memory only (never saved).
         this._clips = [];
@@ -453,6 +457,7 @@ class SwipeBoard {
         this._lastSwipe = null;
         this._target = 'app';
         this._releaseAllMods();
+        this._releaseGameHeld();
         this._syncUnredirect(false);
         this.actor.hide();
         this._removeChrome();
@@ -477,6 +482,7 @@ class SwipeBoard {
         this._selection.disconnect(this._selectionId);
         global.display.disconnect(this._focusId);
         this._vdev = null;
+        this._vptr = null;
         this.actor.destroy();
         this.actor = null;
     }
@@ -987,6 +993,10 @@ class SwipeBoard {
 
     // withNav: main page (adds ABC / hide); otherwise it lives in the side panel.
     _buildGamepad(x, y, w, h, withNav) {
+        if (this.cfg.padLayout === 'voxelkbm') {
+            this._buildVoxelKbm(x, y, w, h, withNav);   // plain keys + mouse: no uinput needed
+            return;
+        }
         this._ensurePad();
         if (this.cfg.padLayout === 'voxelrpg') {
             this._buildVoxelPad(x, y, w, h, withNav);
@@ -1176,9 +1186,196 @@ class SwipeBoard {
         face('A', 'A\nJump', 0, b * 1.1, b * 1.2);
     }
 
+    // VoxelRPG with its keyboard-and-mouse controls (src/input/InputManager.h):
+    // every button is a real key or mouse button, held while your finger is on
+    // it; the stick presses W A S D; the look pad moves the mouse 1:1.
+    _buildVoxelKbm(x, y, w, h, withNav) {
+        const add = withNav
+            ? (k, o) => {
+                const key = this._addKey(k, null, o);
+                this._zoneKeys.push(key);
+                return key;
+            }
+            : (k, o) => this._addSideKey(k, o);
+        const key = (name, label, kx, ky, kw, kh, extra = 'sb-mod sb-pad', fs = 0.22) =>
+            add({type: 'pad-key', key: name, text: label, x: kx, y: ky, w: kw, h: kh, cls: extra}, {fontScale: fs});
+        const mouse = (button, label, kx, ky, kw, kh) =>
+            add({type: 'pad-mouse', button, text: label, x: kx, y: ky, w: kw, h: kh, cls: 'sb-mod sb-pad sb-pad-mouse'},
+                {fontScale: 0.2});
+        const grid = (cells, gx, gy, gw, gh, cols) => {
+            const rowsN = Math.ceil(cells.length / cols);
+            const cw = gw / cols, ch = gh / rowsN;
+            cells.forEach((c, i) => c && c(gx + (i % cols) * cw, gy + Math.floor(i / cols) * ch, cw, ch));
+        };
+
+        // top strip: Esc · 1 2 3 4 5 6 7 8 9 0 · Tab (lock on) · layout switch
+        const sh = Math.max(h * 0.18, 36);
+        const escW = w * 0.07, tabW = w * 0.09, layW = w * 0.11;
+        key('Escape', 'Esc', x, y, escW, sh, 'sb-mod sb-pad', 0.3);
+        const numW = (w - escW - tabW - layW) / 10;
+        [...'1234567890'].forEach((d, i) => key(d, d, x + escW + i * numW, y, numW, sh, 'sb-mod sb-pad', 0.38));
+        key('Tab', 'Tab\nLock on', x + w - tabW - layW, y, tabW, sh);
+        add({type: 'padlayout', text: 'Layout:\nVoxelRPG K+M ⇄', x: x + w - layW, y, w: layW, h: sh, cls: 'sb-tool'},
+            {fontScale: 0.18});
+
+        // main area: WASD stick | actions | menus | look pad | mouse + jump
+        const zy = y + sh + 6;
+        const zh = y + h - zy;
+        const stickW = w * 0.24, actW = w * 0.15, menuW = w * 0.1, rightW = w * 0.25;
+        const lookW = w - stickW - actW - menuW - rightW;
+        let cx = x;
+
+        const stick = add({type: 'pad-wasd', x: cx, y: zy, w: stickW, h: zh, cls: 'sb-pad-zone'}, {});
+        stick.baseD = Math.min(stickW, zh) * 0.85;
+        stick.knobD = stick.baseD * 0.45;
+        stick.homeX = cx + stickW / 2;
+        stick.homeY = zy + zh / 2;
+        stick.base = this._circle(stick.homeX, stick.homeY, stick.baseD, 'sb-stick-base');
+        stick.knob = this._circle(stick.homeX, stick.homeY, stick.knobD, 'sb-stick-knob');
+        const hint = new St.Label({text: 'W A S D  ·  push to the edge to sprint', style_class: 'sb-pad-hint',
+            style: `font-size: ${this._cssPx(zh * 0.055)}px;`});
+        hint.set_position(Math.round(cx + 8), Math.round(zy + zh - zh * 0.1));
+        this._deco(hint);
+        cx += stickW;
+
+        grid([
+            (a, b, c, d) => key('Shift_L', 'Shift\nSprint · Roll', a, b, c, d),
+            (a, b, c, d) => key('Control_L', 'Ctrl\nCrouch', a, b, c, d),
+            (a, b, c, d) => key('q', 'Q\nBlock', a, b, c, d),
+            (a, b, c, d) => key('e', 'E\nInteract', a, b, c, d),
+            (a, b, c, d) => key('f', 'F\nLedge', a, b, c, d),
+            (a, b, c, d) => key('r', 'R\nDraw ⚔', a, b, c, d),
+        ], cx, zy, actW, zh, 2);
+        cx += actW;
+
+        grid([
+            (a, b, c, d) => key('i', 'I\nInventory', a, b, c, d),
+            (a, b, c, d) => key('m', 'M\nMap', a, b, c, d),
+            (a, b, c, d) => key('x', 'X\nSwap set', a, b, c, d),
+            (a, b, c, d) => key('Alt_L', 'Alt (hold)\nQuick', a, b, c, d),
+            withNav ? (a, b, c, d) => add({...SPECIAL.ABC, x: a, y: b, w: c, h: d}, {fontScale: 0.3})
+                : (a, b, c, d) => key('F5', 'F5\nView', a, b, c, d),
+            withNav ? (a, b, c, d) => add({...SPECIAL.HIDE, x: a, y: b, w: c, h: d}, {})
+                : (a, b, c, d) => key('t', 'T\nTurn piece', a, b, c, d),
+        ], cx, zy, menuW, zh, 2);
+        cx += menuW;
+
+        add({type: 'pad-mlook', x: cx, y: zy, w: lookW, h: zh, cls: 'sb-pad-look', text: 'drag to look'},
+            {fontScale: Math.min(0.08, 20 / zh), gap: 8});
+        cx += lookW;
+
+        // right: mouse buttons, wheel (prev / next tool), view, and a big Jump
+        const r1 = zh * 0.4, r2 = zh * 0.22, r3 = zh - r1 - r2;
+        mouse(Clutter.BUTTON_PRIMARY, '🖱 Left\nAttack · Use', cx, zy, rightW / 2, r1);
+        mouse(Clutter.BUTTON_SECONDARY, '🖱 Right\nHeavy · Break', cx + rightW / 2, zy, rightW / 2, r1);
+        add({type: 'pad-wheel', dir: -1, text: '▲ prev tool', x: cx, y: zy + r1, w: rightW / 3, h: r2, cls: 'sb-mod sb-pad'},
+            {fontScale: 0.22});
+        add({type: 'pad-wheel', dir: 1, text: '▼ next tool', x: cx + rightW / 3, y: zy + r1, w: rightW / 3, h: r2,
+            cls: 'sb-mod sb-pad'}, {fontScale: 0.22});
+        key('F5', 'F5 view', cx + 2 * rightW / 3, zy + r1, rightW / 3, r2);
+        key('space', 'Space\nJump', cx, zy + r1 + r2, rightW, r3, 'sb-pad-face sb-pad-a', 0.22);
+    }
+
+    // Held game keys / mouse buttons (down while the finger is down).
+    _gameKey(id, down) {
+        const now = GLib.get_monotonic_time();
+        if (id.startsWith('m')) {
+            this._vptr?.notify_button(now, Number(id.slice(1)),
+                down ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+        } else {
+            this._vdev?.notify_keyval(now, Number(id.slice(1)),
+                down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+        }
+        const n = this._gameHeld.get(id) ?? 0;
+        if (down)
+            this._gameHeld.set(id, n + 1);
+        else if (n <= 1)
+            this._gameHeld.delete(id);
+        else
+            this._gameHeld.set(id, n - 1);
+    }
+
+    _gameKeyId(name) {
+        const kv = name.length === 1 ? Clutter.unicode_to_keysym(name.codePointAt(0)) : keyvalOf(name);
+        return `k${kv}`;
+    }
+
+    // Nothing may stay pressed once every finger is up (or the keyboard hides).
+    _releaseGameHeld() {
+        for (const id of [...this._gameHeld.keys()]) {
+            this._gameHeld.set(id, 1);
+            this._gameKey(id, false);
+        }
+    }
+
+    _wasdUpdate(p, nx, ny, mag) {
+        const want = new Set();
+        if (mag > 0.3) {
+            if (ny < -0.38)
+                want.add('w');
+            if (ny > 0.38)
+                want.add('s');
+            if (nx < -0.38)
+                want.add('a');
+            if (nx > 0.38)
+                want.add('d');
+        }
+        p.wasd ??= new Set();
+        for (const k of p.wasd) {
+            if (!want.has(k))
+                this._gameKey(this._gameKeyId(k), false);
+        }
+        for (const k of want) {
+            if (!p.wasd.has(k))
+                this._gameKey(this._gameKeyId(k), true);
+        }
+        p.wasd = want;
+        // edge of the stick for a moment = hold Shift (sprint)
+        const now = nowMs();
+        if (mag > 0.92) {
+            p.edgeSince ||= now;
+            if (!p.sprinting && now - p.edgeSince > 300) {
+                p.sprinting = true;
+                this._gameKey(this._gameKeyId('Shift_L'), true);
+                p.key.knob?.add_style_class_name('sb-sprint');
+            }
+        } else if (mag < 0.8) {
+            p.edgeSince = 0;
+            if (p.sprinting) {
+                p.sprinting = false;
+                this._gameKey(this._gameKeyId('Shift_L'), false);
+                p.key.knob?.remove_style_class_name('sb-sprint');
+            }
+        }
+    }
+
     _padPress(p, x, y) {
         const k = p.key;
         switch (k.type) {
+        case 'pad-key':
+            p.gameId = this._gameKeyId(k.key);
+            this._gameKey(p.gameId, true);
+            break;
+        case 'pad-mouse':
+            p.gameId = `m${k.button}`;
+            this._gameKey(p.gameId, true);
+            break;
+        case 'pad-wheel':
+            this._vptr?.notify_discrete_scroll(GLib.get_monotonic_time(),
+                k.dir < 0 ? Clutter.ScrollDirection.UP : Clutter.ScrollDirection.DOWN,
+                Clutter.ScrollSource.WHEEL);
+            break;
+        case 'pad-mlook':
+            p.lx = x;
+            p.ly = y;
+            break;
+        case 'pad-wasd':
+            p.cx = x;
+            p.cy = y;
+            k.base.set_position(Math.round(x - k.baseD / 2), Math.round(y - k.baseD / 2));
+            k.knob.set_position(Math.round(x - k.knobD / 2), Math.round(y - k.knobD / 2));
+            k.knob.add_style_class_name('sb-active');
+            break;
         case 'pad-combo':
             this._padSend(k.btns.map(b => [EV_KEY, PAD_BTN[b], 1]));
             break;
@@ -1218,6 +1415,28 @@ class SwipeBoard {
         }
         if (k.type === 'pad-look') {
             this._padLook(p, x, y);
+            return;
+        }
+        if (k.type === 'pad-mlook') {
+            // drag = mouse movement, like a touchpad
+            const g = this.cfg.lookSpeed || 1.5;
+            const dx = (x - p.lx) * g, dy = (y - p.ly) * g;
+            p.lx = x;
+            p.ly = y;
+            if (dx || dy)
+                this._vptr?.notify_relative_motion(GLib.get_monotonic_time(), dx, dy);
+            return;
+        }
+        if (k.type === 'pad-wasd') {
+            const r = k.baseD / 2;
+            let dx = x - p.cx, dy = y - p.cy;
+            const len = Math.hypot(dx, dy);
+            if (len > r) {
+                dx *= r / len;
+                dy *= r / len;
+            }
+            k.knob.set_position(Math.round(p.cx + dx - k.knobD / 2), Math.round(p.cy + dy - k.knobD / 2));
+            this._wasdUpdate(p, dx / r, dy / r, Math.min(1, len / r));
             return;
         }
         if (k.type !== 'pad-stick')
@@ -1320,6 +1539,19 @@ class SwipeBoard {
     _padRelease(p) {
         const k = p.key;
         switch (k.type) {
+        case 'pad-key':
+        case 'pad-mouse':
+            if (p.gameId && this._gameHeld.has(p.gameId))
+                this._gameKey(p.gameId, false);
+            break;
+        case 'pad-wasd':
+            this._wasdUpdate(p, 0, 0, 0);
+            try {
+                k.base.set_position(Math.round(k.homeX - k.baseD / 2), Math.round(k.homeY - k.baseD / 2));
+                k.knob.set_position(Math.round(k.homeX - k.knobD / 2), Math.round(k.homeY - k.knobD / 2));
+                k.knob.remove_style_class_name('sb-active');
+            } catch (e) {}
+            break;
         case 'pad-combo':
             this._padSend(k.btns.map(b => [EV_KEY, PAD_BTN[b], 0]));
             break;
@@ -2015,6 +2247,8 @@ class SwipeBoard {
     // Lifting the last finger always releases held modifiers, even if a
     // release event went missing.
     _releaseStrayHeld() {
+        if (!this._pointers.size)
+            this._releaseGameHeld();
         if (this._holdingKeys())
             return;
         let changed = false;
@@ -2174,9 +2408,12 @@ class SwipeBoard {
         case 'capslock':
             this._setShift(this._shift === 'lock' ? 'off' : 'lock');
             return;
-        case 'padlayout':
-            this._settings.set_string('pad-layout', this.cfg.padLayout === 'voxelrpg' ? 'standard' : 'voxelrpg');
+        case 'padlayout': {
+            const order = ['standard', 'voxelrpg', 'voxelkbm'];
+            const i = order.indexOf(this.cfg.padLayout);
+            this._settings.set_string('pad-layout', order[(i + 1) % order.length]);
             return;
+        }
         case 'pin':
             this._settings.set_boolean('pinned', !this.cfg.pinned);
             return;

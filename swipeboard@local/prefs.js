@@ -39,12 +39,21 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
 
         const padGroup = new Adw.PreferencesGroup({
             title: 'Game controller',
-            description: 'The 🎮 page. Needs ./setup-gamepad.sh once.',
+            description: 'The 🎮 page. The Xbox and VoxelRPG controller layouts need ./setup-gamepad.sh once.',
         });
         kb.add(padGroup);
         padGroup.add(this._combo(s, 'pad-layout', 'Layout', [
-            ['standard', 'Xbox (standard)'], ['voxelrpg', 'VoxelRPG (look pad, auto-sprint, labelled)'],
+            ['standard', 'Xbox (standard)'], ['voxelrpg', 'VoxelRPG (controller)'],
+            ['voxelkbm', 'VoxelRPG (keyboard & mouse, no setup needed)'],
         ]));
+        const lookRow = new Adw.SpinRow({
+            title: 'Look speed',
+            subtitle: 'Keyboard & mouse layout: how far the camera turns per drag',
+            digits: 1,
+            adjustment: new Gtk.Adjustment({lower: 0.3, upper: 5, step_increment: 0.1, page_increment: 0.5}),
+        });
+        s.bind('look-speed', lookRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+        padGroup.add(lookRow);
 
         const behave = new Adw.PreferencesGroup({title: 'Behaviour'});
         kb.add(behave);

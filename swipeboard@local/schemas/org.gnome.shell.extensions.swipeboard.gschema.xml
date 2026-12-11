@@ -72,9 +72,16 @@
       <choices>
         <choice value="standard"/>
         <choice value="voxelrpg"/>
+        <choice value="voxelkbm"/>
       </choices>
       <default>"standard"</default>
       <summary>On-screen controller layout</summary>
+    </key>
+
+    <key name="look-speed" type="d">
+      <default>1.5</default>
+      <range min="0.3" max="5.0"/>
+      <summary>Look pad speed in the keyboard-and-mouse game layout</summary>
     </key>
 
     <!-- Behaviour -->

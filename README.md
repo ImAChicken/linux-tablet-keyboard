@@ -105,6 +105,12 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
     **sprint** (it holds LB for you). **Inventory** presses Select+Start together, and you can hold **Quick (Start)** with one
     finger while you tap the D-pad or X/Y/B/A with another. Every button is labelled with the game's meaning
     (A Jump, RB Light, RT Heavy, LT Block, L3 Crouch, R3 Lock on…), and shoulders and triggers sit where they are on a real pad.
+  - **VoxelRPG K+M:** uses the game's keyboard-and-mouse controls instead, so there's nothing to set up (no `setup-gamepad.sh`).
+    - Every button is a real key or mouse button, held while your finger is on it.
+    - The stick presses **W A S D**, and holding it at the edge holds Shift to sprint.
+    - The **look pad moves the mouse** directly: drag to turn the camera. Set the speed with "Look speed" in settings.
+    - Also: 🖱 Left (attack/use) and 🖱 Right (heavy/break), Space (jump), Shift, Ctrl, Q, E, F and R, I, M, X, Alt (quick, held),
+      Esc, 1–0, Tab (lock on), the mouse wheel (previous/next tool) and F5.
 - The keyboard stays pinned automatically while the controller is up, and goes back to normal when you return with **ABC**.
 
 ## Settings
