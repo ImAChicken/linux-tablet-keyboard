@@ -66,7 +66,8 @@ fi
 
 # ------------------------------------------------------------------ config
 say "Your Bitwarden account"
-current_email="$(rbw config show 2>/dev/null | sed -n 's/.*"email": *"\([^"]*\)".*/\1/p')"
+# (rbw config show fails before anything is set; that's fine)
+current_email="$(rbw config show 2>/dev/null | sed -n 's/.*"email": *"\([^"]*\)".*/\1/p' || true)"
 if [ -n "$current_email" ]; then
   echo "Account: $current_email (to change it: rbw config set email you@example.com)"
 else
@@ -103,7 +104,7 @@ fi
 
 say "Downloading your vault"
 rbw sync
-count="$(rbw list 2>/dev/null | wc -l)"
+count="$(rbw list 2>/dev/null | wc -l || true)"
 rbw lock
 echo "Done: $count items. Bitwarden is locked again; unlock it from the 🔑 tab."
 echo "No logout needed: open 🔑 on the keyboard (one-handed side panel, or ☺ → 🔑)."
