@@ -2993,7 +2993,9 @@ class SwipeBoard {
         p.mode = 'popup';
         key.actor.remove_style_class_name('sb-pressed');
 
-        const cellW = Math.round(Math.min(this._unit * 0.85, key.type === 'emoji' ? key.h * 1.1 : 1e9));
+        // Emoji cells follow the emoji's own size: the letter width can be far
+        // smaller (one-handed mode), which squeezed skin tones down to "…".
+        const cellW = Math.round(key.type === 'emoji' ? Math.max(key.w, key.h) * 1.1 : this._unit * 0.85);
         const cellH = Math.round(Math.min(key.h * 0.95, this._rowUnit * 0.95));
         const inner = 4;
         const box = new St.BoxLayout({style_class: 'sb-popup'});
