@@ -58,6 +58,7 @@
         <choice value="emoticon"/>
         <choice value="clipboard"/>
         <choice value="system"/>
+        <choice value="vault"/>
         <choice value="gamepad"/>
       </choices>
       <default>"emoji"</default>
@@ -151,6 +152,15 @@
     </key>
 
     <!-- Emoji & emoticons -->
+    <key name="vault-lock-minutes" type="i">
+      <default>5</default>
+      <range min="1" max="120"/>
+      <summary>Lock Bitwarden after this many minutes unused</summary>
+    </key>
+    <key name="vault-field-chip" type="b">
+      <default>true</default>
+      <summary>Offer this site's logins above the keyboard in password and email fields</summary>
+    </key>
     <key name="recent-emoji" type="as">
       <default>[]</default>
       <summary>Recently used emoji and emoticons</summary>

@@ -20,6 +20,8 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {SwipeEngine} from './engine.js';
+import {Vault} from './vault.js';
+import {windowMatches, searchItems, cleanTitle} from './vaultmatch.js';
 
 // ---------------------------------------------------------------------------
 // Fixed tuning (user-facing options live in the settings window)
@@ -68,6 +70,8 @@ const SETTINGS = {
     'next-word': ['nextWord', 'boolean'],
     'learn-words': ['learnWords', 'boolean'],
     'custom-emoticons': ['customEmoticons', 'strv'],
+    'vault-lock-minutes': ['vaultLockMinutes', 'int'],
+    'vault-field-chip': ['vaultFieldChip', 'boolean'],
 };
 
 // ---------------------------------------------------------------------------
@@ -85,6 +89,8 @@ const SPECIAL = {
     P_EMOJI:  {type: 'layer', to: 'emoji',    w: 1, text: '☺', cls: 'sb-mod'},
     P_EMOTE:  {type: 'layer', to: 'emoticon', w: 1, text: ':3', cls: 'sb-mod', small: true},
     P_PAD:    {type: 'layer', to: 'gamepad',  w: 1, text: '🎮', cls: 'sb-mod'},
+    P_VAULT:  {type: 'layer', to: 'vault',    w: 1, text: '🔑', cls: 'sb-mod'},
+    SPACE15:  {type: 'space', w: 1.5, text: '', cls: ''},
     HIDE:     {type: 'hide',  w: 1,   icon: 'go-down-symbolic', cls: 'sb-mod'},
     SPACE:    {type: 'space', w: 3,   text: '', cls: ''},
     SPACE_P:  {type: 'space', w: 2.5, text: '', cls: ''},
@@ -140,7 +146,7 @@ const keyvalOf = name => Clutter[`KEY_${name}`];
 
 const BOTTOM_LETTERS = ['SYM', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
 const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', 'FN', ',', 'SPACE2', '.', 'HIDE', 'ENTER'];
-const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_PAD', 'SPACE_P', 'HIDE', 'BKSP2'];
+const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_VAULT', 'P_PAD', 'SPACE15', 'HIDE', 'BKSP2'];
 
 const LAYERS = {
     letters: [
@@ -173,7 +179,7 @@ const LAYERS = {
         {keys: BOTTOM_SYMBOLS},
     ],
 };
-const PANEL_LAYERS = ['emoji', 'emoticon', 'gamepad'];
+const PANEL_LAYERS = ['emoji', 'emoticon', 'gamepad', 'vault'];
 
 // Virtual Xbox 360 controller (see helper/virtual_pad.py)
 const PAD_BTN = {
@@ -306,8 +312,11 @@ class SwipeBoard {
             this._history = '';
             this._lastSwipe = null;
             this._lastSpace = 0;
+            this._vaultConfirm = null;
             if (this._shown)
                 this._clearSuggestions();
+            if (this._shown && this._vaultVisible() && this._target !== 'vault' && !this._holdingKeys())
+                this._buildKeys();
         });
 
         this._layer = 'letters';
@@ -348,6 +357,16 @@ class SwipeBoard {
         this._zoneKeys = [];
         this._padState = null;
         this._unredirectOff = false;
+
+        // Bitwarden (🔑): see vault.js. Only names / usernames / websites are kept here.
+        this._vault = new Vault();
+        this._vaultQuery = '';
+        this._vaultSel = null;          // id of the login being shown
+        this._vaultPage = 0;
+        this._vaultConfirm = null;      // {id, what, until}: tap again to fill an unmatched window
+        this._vaultNote = '';           // status line on the 🔑 page
+        this._vaultLockTimer = 0;
+        this._offerSeq = 0;
     }
 
     get visible() {
@@ -503,6 +522,17 @@ class SwipeBoard {
         }
         if (this._modalCheck)
             GLib.Source.remove(this._modalCheck);
+        if (this._vaultLockTimer)
+            GLib.Source.remove(this._vaultLockTimer);
+        this._vaultLockTimer = 0;
+        for (const t of ['_vaultNoteTimer', '_vaultConfirmTimer']) {
+            if (this[t])
+                GLib.Source.remove(this[t]);
+            this[t] = 0;
+        }
+        // also runs when the screen locks (GNOME turns extensions off then)
+        this._vault.destroy();
+        this._vault = null;
         this._settings.disconnect(this._settingsId);
         this._selection.disconnect(this._selectionId);
         global.display.disconnect(this._focusId);
@@ -534,6 +564,8 @@ class SwipeBoard {
         const secretPurposes = [P.PASSWORD, P.PIN].filter(v => v !== undefined);
 
         this._sensitive = secretPurposes.includes(purpose) || !!(hints & (H.PRIVATE ?? 0));
+        this._passwordField = purpose === P.PASSWORD || purpose === P.PIN;
+        this._loginField = this._passwordField || purpose === P.EMAIL;
         this._autoCap = this.cfg.autoCapitalize && !noCapPurposes.includes(purpose);
         this._capIAllowed = !noCapPurposes.includes(purpose);
         if (!full)
@@ -550,6 +582,7 @@ class SwipeBoard {
             const sentenceStart = before === null || /^\s*$|[.!?]\s+$/.test(before);
             this._shift = this._autoCap && sentenceStart ? 'once' : 'off';
         }
+        this._offerVault();
     }
 
     // ----- layout ----------------------------------------------------------
@@ -696,6 +729,8 @@ class SwipeBoard {
                 this._buildGamepad(this._left, pad, this._innerW, this._height - 2 * pad, true);
             else if (this._layer === 'emoji')
                 this._buildEmojiPanel(topRow, y, contentH);
+            else if (this._layer === 'vault')
+                this._buildVault(this._left, y, this._innerW, contentH, false, topRow);
             else
                 this._buildEmoticonPanel(topRow, y, contentH);
             if (this._layer !== 'gamepad')
@@ -745,7 +780,7 @@ class SwipeBoard {
 
     _sidePanel() {
         const p = this.cfg.oneHandPanel;
-        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard', 'system'].includes(p) ? p : 'emoji';
+        return ['symbols', 'numpad', 'emoji', 'emoticon', 'clipboard', 'system', 'vault'].includes(p) ? p : 'emoji';
     }
 
     _buildSidePanel() {
@@ -756,7 +791,7 @@ class SwipeBoard {
         const panel = this._sidePanel();
 
         const tabs = [['symbols', '?123'], ['numpad', 'F+NUM'], ['emoji', '☺'], ['emoticon', ':3'],
-            ['clipboard', '📋'], ['system', '🔊'], ['gamepad', '🎮']];
+            ['clipboard', '📋'], ['system', '🔊'], ['vault', '🔑'], ['gamepad', '🎮']];
         // layout tools at the outer end of the tab row: ⚙ settings, ⇄ switch side, ▭ full width
         // Tools sit at the panel's inner edge, next to the keyboard.
         const toolW = Math.min(topH * 1.6, sw * 0.08);
@@ -789,6 +824,8 @@ class SwipeBoard {
             this._buildClipboard(sx, y, sw, contentH);
         else if (panel === 'system')
             this._buildSystem(sx, y, sw, contentH);
+        else if (panel === 'vault')
+            this._buildVault(sx, y, sw, contentH, true);
         else if (panel === 'gamepad')
             this._buildGamepad(sx, y, sw, contentH, false);
         else
@@ -2633,6 +2670,8 @@ class SwipeBoard {
             this._openPrefs?.();
             return;
         case 'sidetab':
+            if (key.panel !== 'vault')
+                this._target = 'app';
             if (key.panel === 'gamepad') {
                 this._layer = 'gamepad';
                 this.relayout();
@@ -2642,6 +2681,9 @@ class SwipeBoard {
             return;
         case 'clip':
             this._commit(key.clip);
+            return;
+        case 'vault':
+            this._vaultAction(key);
             return;
         case 'onehand':
             this._settings.set_boolean('one-handed', true);
@@ -2743,6 +2785,10 @@ class SwipeBoard {
             this._typeSpace();
             break;
         case 'enter':
+            if (this._target === 'vault') {
+                this._endVaultSearch(this._vaultResults()[0]?.id ?? null);
+                break;
+            }
             this._learnCurrentWord();
             this._fixLoneI('');
             this._sendKeyval(Clutter.KEY_Return);
@@ -2761,6 +2807,8 @@ class SwipeBoard {
             break;
         }
         case 'layer': {
+            if (this._target === 'vault' && !['letters', 'sym1', 'sym2'].includes(key.to))
+                this._target = 'app';
             // entering / leaving the controller changes the keyboard's shape
             const reshape = key.to === 'gamepad' || this._layer === 'gamepad';
             this._layer = key.to;
@@ -2780,6 +2828,10 @@ class SwipeBoard {
     }
 
     _typeSpace() {
+        if (this._target === 'vault') {
+            this._commit(' ');
+            return;
+        }
         this._learnCurrentWord();
         const now = nowMs();
         if (this._fixLoneI(' ')) {
@@ -2826,6 +2878,10 @@ class SwipeBoard {
         // Right after a swipe, backspace removes the whole swiped word (like Gboard).
         const sw = this._lastSwipe;
         this._lastSwipe = null;
+        if (this._target === 'vault') {
+            this._setVaultQuery([...this._vaultQuery].slice(0, -1).join(''));
+            return;
+        }
         if (first && sw && this._history.endsWith(sw.word)) {
             this._deleteBefore([...sw.word].length);
             this._clearSuggestions();
@@ -2837,6 +2893,10 @@ class SwipeBoard {
     }
 
     _deleteWordBack() {
+        if (this._target === 'vault') {
+            this._setVaultQuery(this._vaultQuery.replace(/\S*\s*$/u, ''));
+            return;
+        }
         this._sendCombo(Clutter.KEY_Control_L, Clutter.KEY_BackSpace);
         this._history = '';
         this._lastSwipe = null;
@@ -2855,6 +2915,10 @@ class SwipeBoard {
     }
 
     _commit(text) {
+        if (this._target === 'vault') {
+            this._setVaultQuery(this._vaultQuery + text);
+            return;
+        }
         this._releaseOnceMods();
         if (this._hasImFocus()) {
             Main.inputMethod.commit(text);
@@ -2870,6 +2934,11 @@ class SwipeBoard {
     // order: the input-method delete call is unreliable on some GNOME versions,
     // and mixing it with key presses can reorder.
     _replaceBefore(n, text = '') {
+        if (this._target === 'vault') {
+            const q = [...this._vaultQuery];
+            this._setVaultQuery(q.slice(0, n ? -n : undefined).join('') + text);
+            return;
+        }
         this._releaseOnceMods();
         for (let i = 0; i < n; i++)
             this._sendKeyval(Clutter.KEY_BackSpace);
@@ -3153,7 +3222,7 @@ class SwipeBoard {
                 this._flash(msg.error ? `Swipe error: ${msg.error}` : 'No match');
                 return;
             }
-            const before = this._charBefore();
+            const before = this._target === 'vault' ? this._vaultQuery.slice(-1) || null : this._charBefore();
             const sep = before && !/[\s([{"'“‘/-]/.test(before) ? ' ' : '';
             if (sep)
                 this._learnCurrentWord();
@@ -3162,6 +3231,576 @@ class SwipeBoard {
                 return;
             this._lastSwipe = {word: words[0]};
             this._setSuggestions('swipe', words);
+        });
+    }
+
+    // ----- Bitwarden (🔑) --------------------------------------------------
+    //
+    // Logins come from rbw (see vault.js). Only names, usernames and websites
+    // are kept in memory; a password or 2FA code is fetched when you tap fill,
+    // typed straight into the app with key presses, and dropped. It never goes
+    // into the clipboard, the suggestion history, learned words or the logs.
+
+    _vaultVisible() {
+        if (this._layer === 'vault')
+            return true;
+        return !!this._side && this._layer !== 'gamepad' && this._sidePanel() === 'vault';
+    }
+
+    _focusInfo() {
+        const win = global.display.focus_window;
+        let title = '', wmClass = '';
+        try {
+            title = win?.get_title() ?? '';
+            wmClass = win?.get_wm_class() ?? '';
+        } catch (e) {}
+        return {win, title, wmClass};
+    }
+
+    // Logins whose website or name fits the window you're typing in.
+    _vaultMatches() {
+        if (this._vault?.state !== 'unlocked')
+            return [];
+        const {title, wmClass} = this._focusInfo();
+        return windowMatches(this._vault.items, title, wmClass);
+    }
+
+    // What the 🔑 list shows: search results, or this window's logins first.
+    _vaultResults() {
+        const items = this._vault?.items ?? [];
+        if (this._vaultQuery.trim())
+            return searchItems(items, this._vaultQuery);
+        const matches = this._vaultMatches();
+        const ids = new Set(matches.map(m => m.id));
+        return [...matches, ...items.filter(i => !ids.has(i.id))];
+    }
+
+    _setVaultQuery(q) {
+        if (!this._vaultQuery)
+            q = q.trimStart();
+        this._vaultQuery = q.slice(0, 60);
+        this._vaultPage = 0;
+        this._vaultSel = null;
+        this._renderSuggestions();
+        if (this._side && this._layer !== 'vault' && this._sidePanel() === 'vault')
+            this._rebuildSidePanel();    // live results beside the keyboard
+    }
+
+    _endVaultSearch(openId) {
+        this._target = 'app';
+        if (openId)
+            this._vaultSel = openId;
+        if (this._side) {
+            this._buildKeys();
+        } else {
+            this._layer = 'vault';
+            this._buildKeys();
+        }
+    }
+
+    // Rebuild just the side panel (cheap, and doesn't cancel fingers on the keys).
+    _rebuildSidePanel() {
+        if (!this._side) {
+            this._buildKeys();
+            return;
+        }
+        if ([...this._pointers.values()].some(p => p.key?.side))
+            return;
+        const gone = new Set(this._sideKeys);
+        for (const k of this._sideKeys)
+            k.actor?.destroy();
+        this._keys = this._keys.filter(k => !gone.has(k));
+        this._sideKeys = [];
+        this._buildSidePanel();
+    }
+
+    _vaultRebuild() {
+        if (!this._shown || !this.actor)
+            return;
+        if (this._side && this._layer !== 'vault' && this._sidePanel() === 'vault')
+            this._rebuildSidePanel();
+        else if (this._layer === 'vault')
+            this._buildKeys();
+    }
+
+    // A status line on the 🔑 page (and in the suggestion bar), for a few seconds.
+    _vaultSay(text) {
+        this._vaultNote = text;
+        this._flash(text);
+        if (this._vaultNoteTimer)
+            GLib.Source.remove(this._vaultNoteTimer);
+        this._vaultNoteTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 4000, () => {
+            this._vaultNoteTimer = 0;
+            this._vaultNote = '';
+            this._vaultRebuild();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._vaultRebuild();
+    }
+
+    // Lock again after this many minutes without using it.
+    _vaultTouch() {
+        if (this._vaultLockTimer)
+            GLib.Source.remove(this._vaultLockTimer);
+        const mins = Math.max(1, this.cfg.vaultLockMinutes || 5);
+        this._vaultLockTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, mins * 60, () => {
+            this._vaultLockTimer = 0;
+            this._vaultLock();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _vaultLock() {
+        if (this._vaultLockTimer) {
+            GLib.Source.remove(this._vaultLockTimer);
+            this._vaultLockTimer = 0;
+        }
+        this._vault?.lock();
+        this._vaultSel = null;
+        this._vaultQuery = '';
+        this._vaultConfirm = null;
+        if (this._target === 'vault')
+            this._target = 'app';
+        if (this._sugg.kind === 'vault')
+            this._clearSuggestions();
+        this._vaultRebuild();
+    }
+
+    async _vaultRefresh() {
+        const v = this._vault;
+        if (!v)
+            return;
+        const before = `${v.state}:${v.items.length}`;
+        try {
+            await v.refresh();
+        } catch (e) {
+            console.warn('[SwipeBoard] Bitwarden check failed');
+            return;
+        }
+        if (this._vault !== v)
+            return;
+        if (v.state === 'unlocked' && !this._vaultLockTimer)
+            this._vaultTouch();
+        if (`${v.state}:${v.items.length}` !== before)
+            this._vaultRebuild();
+    }
+
+    // Runs a slow vault job (unlock / sync) with a "working" note on the page.
+    async _vaultBusy(note, job) {
+        const v = this._vault;
+        this._vaultNote = note;
+        v.state = 'busy';
+        this._vaultRebuild();
+        let err = null;
+        try {
+            err = await job();
+        } catch (e) {
+            err = 'Bitwarden error — run ./doctor.sh';
+        }
+        if (this._vault !== v)
+            return;
+        if (v.state === 'busy')
+            v.state = 'unknown';
+        this._vaultNote = '';
+        if (err)
+            this._vaultSay(err);
+        else
+            this._vaultRebuild();
+        if (v.state === 'unlocked') {
+            this._vaultTouch();
+            this._offerVault();
+        }
+    }
+
+    _vaultUnlock() {
+        return this._vaultBusy('Type your master password in the Bitwarden window…', () => this._vault.unlock());
+    }
+
+    _openVaultPage() {
+        this._target = 'app';
+        if (this._side) {
+            if (this._sidePanel() === 'vault')
+                this._buildKeys();
+            else
+                this._settings.set_string('one-handed-panel', 'vault');
+        } else {
+            this._layer = 'vault';
+            this._buildKeys();
+        }
+    }
+
+    _vaultAction(key) {
+        if (this._vault?.state === 'unlocked')
+            this._vaultTouch();
+        switch (key.act) {
+        case 'search':
+            this._target = 'vault';
+            this._vaultSel = null;
+            if (PANEL_LAYERS.includes(this._layer))
+                this._layer = 'letters';
+            this._buildKeys();
+            break;
+        case 'sync':
+            this._vaultBusy('Syncing with Bitwarden…', () => this._vault.sync());
+            break;
+        case 'lock':
+            this._vaultLock();
+            this._vaultSay('🔒 Bitwarden locked');
+            break;
+        case 'unlock':
+            this._vaultUnlock();
+            break;
+        case 'open':
+            this._vaultSel = key.id;
+            this._vaultConfirm = null;
+            this._vaultRebuild();
+            break;
+        case 'back':
+            this._vaultSel = null;
+            this._vaultConfirm = null;
+            this._vaultRebuild();
+            break;
+        case 'page':
+            this._vaultPage += key.dir;
+            this._vaultRebuild();
+            break;
+        case 'fill':
+            this._vaultFill(key.id, key.what, false);
+            break;
+        }
+    }
+
+    // A tap on a 🔑 chip in the suggestion bar of a login field.
+    _vaultChip(act) {
+        if (act.kind === 'unlock')
+            this._vaultUnlock();
+        else if (act.kind === 'open')
+            this._openVaultPage();
+        else if (act.kind === 'fill')
+            this._vaultFill(act.id, act.what, true);
+    }
+
+    // In a password or email field: offer this window's logins above the keyboard.
+    async _offerVault() {
+        const v = this._vault;
+        if (!v || !this.cfg.vaultFieldChip || !this._loginField || this._target !== 'app' ||
+            v.state === 'busy' || !v.configured)
+            return;
+        const seq = ++this._offerSeq;
+        try {
+            await v.refresh();
+        } catch (e) {
+            return;
+        }
+        if (seq !== this._offerSeq || this._vault !== v || !this._shown || !this._loginField ||
+            this._history || this._target !== 'app' || (this._sugg.kind && this._sugg.kind !== 'vault'))
+            return;
+        let words, actions;
+        if (v.state === 'locked') {
+            words = ['', '🔑 Unlock Bitwarden', ''];
+            actions = [null, {kind: 'unlock'}, null];
+        } else if (v.state === 'unlocked') {
+            if (!this._vaultLockTimer)
+                this._vaultTouch();
+            const m = this._vaultMatches();
+            const what = this._passwordField ? 'pass' : 'user';
+            const label = it => {
+                const twin = m.filter(o => o.name === it.name).length > 1;
+                return `🔑 ${it.name}${twin && it.user ? ` · ${it.user}` : ''}`;
+            };
+            if (m.length) {
+                words = [m[1] ? label(m[1]) : '', label(m[0]), '🔑 More…'];
+                actions = [m[1] ? {kind: 'fill', id: m[1].id, what} : null,
+                    {kind: 'fill', id: m[0].id, what}, {kind: 'open'}];
+            } else {
+                words = ['', '🔑 Bitwarden', ''];
+                actions = [null, {kind: 'open'}, null];
+            }
+        } else {
+            return;
+        }
+        this._sugg = {kind: 'vault', slotWords: words, actions};
+        this._renderSuggestions();
+    }
+
+    _capsLockOn() {
+        try {
+            return Clutter.get_default_backend().get_default_seat().get_keymap().get_caps_lock_state();
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // Types text as key presses, bypassing everything that remembers or
+    // changes typing (history, suggestions, auto-capitals).
+    _typeSecret(text) {
+        for (const ch of text) {
+            if (ch === '\n' || ch === '\r')
+                continue;
+            const kv = ch === '\t' ? Clutter.KEY_Tab : Clutter.unicode_to_keysym(ch.codePointAt(0));
+            this._vdev?.notify_keyval(GLib.get_monotonic_time(), kv, Clutter.KeyState.PRESSED);
+            this._vdev?.notify_keyval(GLib.get_monotonic_time(), kv, Clutter.KeyState.RELEASED);
+        }
+    }
+
+    _tapKey(keyval) {
+        this._vdev?.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.PRESSED);
+        this._vdev?.notify_keyval(GLib.get_monotonic_time(), keyval, Clutter.KeyState.RELEASED);
+    }
+
+    // what: 'user' | 'pass' | 'login' (username ⇥ password) | 'signin' (… ⏎) | 'code'
+    // A login that doesn't match the window needs a second tap to confirm.
+    async _vaultFill(id, what, matchedOnly) {
+        const v = this._vault;
+        if (!v)
+            return;
+        if (v.state !== 'unlocked') {
+            await this._vaultRefresh();
+            if (v.state !== 'unlocked') {
+                this._vaultSay('Bitwarden is locked');
+                return;
+            }
+        }
+        const it = v.items.find(i => i.id === id);
+        if (!it)
+            return;
+        const {win, title, wmClass} = this._focusInfo();
+        const matched = windowMatches([it], title, wmClass).length > 0;
+        if (!matched && !matchedOnly) {
+            const c = this._vaultConfirm;
+            if (!c || c.id !== id || c.what !== what || c.until < nowMs()) {
+                this._vaultConfirm = {id, what, until: nowMs() + 5000, title: cleanTitle(title)};
+                // the "tap again" offer runs out
+                if (this._vaultConfirmTimer)
+                    GLib.Source.remove(this._vaultConfirmTimer);
+                this._vaultConfirmTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5100, () => {
+                    this._vaultConfirmTimer = 0;
+                    this._vaultConfirm = null;
+                    this._vaultRebuild();
+                    return GLib.SOURCE_REMOVE;
+                });
+                this._vaultRebuild();
+                return;
+            }
+        }
+        this._vaultConfirm = null;
+        if (this._capsLockOn()) {
+            this._vaultSay('Caps Lock is on — turn it off first');
+            return;
+        }
+
+        // In a password box, "fill login" means just the password.
+        const both = what === 'login' || what === 'signin';
+        const wantUser = what === 'user' || (both && !this._passwordField);
+        const wantPass = what === 'pass' || both;
+        const user = wantUser ? it.user : '';
+        if (what === 'user' && !user) {
+            this._vaultSay('No username saved for this login');
+            return;
+        }
+        let secret = '';
+        if (what === 'code' || wantPass) {
+            const r = what === 'code' ? await v.code(id) : await v.get(id, 'password');
+            if (r.error || !r.value) {
+                this._vaultSay(r.error ?? 'No password saved for this login');
+                return;
+            }
+            secret = r.value;
+        }
+        if (this._vault !== v)
+            return;
+        // Don't type into something else if focus moved while we fetched it.
+        if (global.display.focus_window !== win) {
+            this._vaultSay('The window changed — nothing was filled');
+            return;
+        }
+
+        this._releaseAllMods();
+        this._holdOpen(1500);
+        if (user)
+            this._typeSecret(user);
+        if (user && secret)
+            this._tapKey(Clutter.KEY_Tab);
+        if (secret)
+            this._typeSecret(secret);
+        if (what === 'signin')
+            this._tapKey(Clutter.KEY_Return);
+        secret = '';
+
+        this._history = '';
+        this._lastSwipe = null;
+        this._sugg = {kind: null, slotWords: ['', '', '']};
+        this._renderSuggestions();
+        this._vaultTouch();
+        this._vaultRebuild();
+    }
+
+    // The 🔑 page. side = in the one-handed side panel; topRow = the full-width
+    // page's top bar (the search row goes there).
+    _buildVault(x, y, w, h, side, topRow = null) {
+        const v = this._vault;
+        // Full width: keys are hit exactly (like the controller's), and a blank
+        // row under them makes a touch between keys do nothing.
+        const add = (key, opts = {}) => {
+            if (side)
+                return this._addSideKey(key, opts);
+            const k = this._addKey(key, null, opts);
+            this._zoneKeys.push(k);
+            return k;
+        };
+        if (!side) {
+            const blank = {type: 'noop', x, y, w, h};
+            this._rows.push({y, h, keys: [blank]});
+        }
+        const left = k => {
+            if (k.label)
+                k.label.x_align = Clutter.ActorAlign.START;
+            return k;
+        };
+        const msg = (text, my, mh) => add({type: 'noop', x, y: my, w, h: mh, cls: 'sb-message', text},
+            {fontScale: Math.min(0.1, 24 / mh)});
+
+        if (v.state === 'unknown' || v.state === 'locked' || v.state === 'unlocked')
+            this._vaultRefresh();
+
+        // search box, sync, lock / unlock
+        let hy, hh;
+        if (topRow) {
+            hy = topRow.y;
+            hh = topRow.h;
+        } else {
+            hh = this._rowUnit * 0.8;
+            hy = y;
+            y += hh;
+            h -= hh;
+        }
+        const bw = Math.min(hh * 2.2, w * 0.16);
+        const searching = this._target === 'vault';
+        const q = this._vaultQuery;
+        left(add({type: 'vault', act: 'search', x, y: hy, w: w - 2 * bw, h: hh,
+            cls: `sb-clip ${searching ? 'sb-active' : ''}`,
+            text: searching ? `🔎 ${q}▏` : `🔎 ${q || 'Search logins'}`}, {fontScale: 0.42, gap: 4}));
+        add({type: 'vault', act: 'sync', x: x + w - 2 * bw, y: hy, w: bw, h: hh, cls: 'sb-mod',
+            icon: 'view-refresh-symbolic'}, {iconScale: 0.45, gap: 4});
+        const unlocked = v.state === 'unlocked';
+        add({type: 'vault', act: unlocked ? 'lock' : 'unlock', x: x + w - bw, y: hy, w: bw, h: hh,
+            cls: 'sb-mod', icon: unlocked ? 'changes-prevent-symbolic' : 'changes-allow-symbolic'},
+        {iconScale: 0.45, gap: 4});
+
+        // a status line along the bottom
+        if (this._vaultNote && v.state !== 'busy') {
+            const nh = this._rowUnit * 0.55;
+            msg(this._vaultNote, y + h - nh, nh);
+            h -= nh;
+        }
+
+        switch (v.state) {
+        case 'missing':
+            msg('Bitwarden isn\'t set up yet.\nRun ./setup-vault.sh in the linux-tablet-keyboard folder.', y, h);
+            break;
+        case 'nosetup':
+            msg('Bitwarden needs logging in.\nRun ./setup-vault.sh in the linux-tablet-keyboard folder.', y, h);
+            break;
+        case 'busy':
+            msg(this._vaultNote || 'Working…', y, h);
+            break;
+        case 'locked': {
+            const uw = Math.min(w * 0.7, this._rowUnit * 6);
+            const uh = Math.min(h * 0.45, this._rowUnit * 1.2);
+            add({type: 'vault', act: 'unlock', x: x + (w - uw) / 2, y: y + (h - uh) / 2, w: uw, h: uh,
+                cls: 'sb-enter', text: '🔓  Unlock Bitwarden'}, {fontScale: 0.3});
+            break;
+        }
+        case 'unlocked': {
+            const sel = this._vaultSel && v.items.find(i => i.id === this._vaultSel);
+            if (sel)
+                this._buildVaultLogin(sel, x, y, w, h, add, left, msg);
+            else
+                this._buildVaultList(x, y, w, h, add, left, msg);
+            break;
+        }
+        default:
+            msg('Checking Bitwarden…', y, h);
+        }
+    }
+
+    _buildVaultList(x, y, w, h, add, left, msg) {
+        const items = this._vaultResults();
+        if (!items.length) {
+            msg(this._vaultQuery ? 'No logins match your search.' : 'No logins in your vault yet.', y, h);
+            return;
+        }
+        const matchIds = new Set(this._vaultQuery ? [] : this._vaultMatches().map(m => m.id));
+        const rowH = this._rowUnit * 0.75;
+        const cols = w > this._rowUnit * 9 ? 2 : 1;
+        let perCol = Math.max(1, Math.floor(h / rowH));
+        let pages = Math.ceil(items.length / (perCol * cols));
+        if (pages > 1) {
+            perCol = Math.max(1, Math.floor((h - rowH) / rowH));
+            pages = Math.ceil(items.length / (perCol * cols));
+        }
+        const per = perCol * cols;
+        this._vaultPage = Math.max(0, Math.min(this._vaultPage, pages - 1));
+        const cw = w / cols;
+        items.slice(this._vaultPage * per, (this._vaultPage + 1) * per).forEach((it, i) => {
+            const c = Math.floor(i / perCol), r = i % perCol;
+            const star = matchIds.has(it.id);
+            left(add({type: 'vault', act: 'open', id: it.id, x: x + c * cw, y: y + r * rowH, w: cw, h: rowH,
+                cls: `sb-clip ${star ? 'sb-sugg-best' : ''}`,
+                text: `${star ? '★ ' : ''}${it.name || '(no name)'}${it.user ? `   ·  ${it.user}` : ''}`},
+            {fontScale: 0.34, gap: 4}));
+        });
+        if (pages > 1) {
+            const py = y + h - rowH;
+            const pw = Math.min(w / 3, rowH * 2.5);
+            const px = x + (w - 3 * pw) / 2;
+            if (this._vaultPage > 0)
+                add({type: 'vault', act: 'page', dir: -1, x: px, y: py, w: pw, h: rowH, cls: 'sb-tab', text: '‹'}, {fontScale: 0.5, gap: 4});
+            add({type: 'noop', x: px + pw, y: py, w: pw, h: rowH, cls: 'sb-tab sb-pageinfo',
+                text: `${this._vaultPage + 1}/${pages}`}, {fontScale: 0.3, gap: 4});
+            if (this._vaultPage < pages - 1)
+                add({type: 'vault', act: 'page', dir: 1, x: px + 2 * pw, y: py, w: pw, h: rowH, cls: 'sb-tab', text: '›'}, {fontScale: 0.5, gap: 4});
+        }
+    }
+
+    // One login: what to fill.
+    _buildVaultLogin(it, x, y, w, h, add, left, msg) {
+        const {title, wmClass} = this._focusInfo();
+        const matched = windowMatches([it], title, wmClass).length > 0;
+        const th = this._rowUnit * 0.7;
+        left(add({type: 'vault', act: 'back', x, y, w, h: th, cls: 'sb-tab',
+            text: `‹  ${it.name || '(no name)'}${it.user ? `  ·  ${it.user}` : ''}`}, {fontScale: 0.38, gap: 4}));
+        y += th;
+        h -= th;
+        if (!matched) {
+            const nh = this._rowUnit * 0.5;
+            msg('Not saved for this window — you\'ll tap twice to fill', y, nh);
+            y += nh;
+            h -= nh;
+        }
+        const inPw = this._passwordField;
+        const buttons = [
+            ['user', 'Username'],
+            ['pass', 'Password'],
+            ['login', inPw ? 'Password (login)' : 'Username ⇥ Password'],
+            ['signin', 'Fill & sign in ⏎'],
+            ['code', '2FA code'],
+            ['back', '‹ Back'],
+        ];
+        const cols = 2, rowsN = Math.ceil(buttons.length / cols);
+        const bh = Math.min(h / rowsN, this._rowUnit * 1.1);
+        const bwid = w / cols;
+        const c = this._vaultConfirm;
+        const pending = c && c.id === it.id && c.until > nowMs() ? c : null;
+        buttons.forEach(([what, text], i) => {
+            const bx = x + (i % cols) * bwid, by = y + Math.floor(i / cols) * bh;
+            const confirm = pending && pending.what === what;
+            const label = confirm ? `Tap again: fill “${(pending.title || 'this window').slice(0, 24)}”` : text;
+            const key = what === 'back'
+                ? {type: 'vault', act: 'back', text: label, cls: 'sb-mod'}
+                : {type: 'vault', act: 'fill', id: it.id, what, text: label,
+                    cls: confirm || what === 'signin' ? 'sb-enter' : 'sb-mod'};
+            add({...key, x: bx, y: by, w: bwid, h: bh}, {fontScale: confirm ? 0.24 : 0.3});
         });
     }
 
@@ -3261,6 +3900,15 @@ class SwipeBoard {
     }
 
     _renderSuggestions() {
+        if (this._target === 'vault') {
+            const top = this._vaultResults()[0];
+            const words = ['✓ Done', `🔎 ${this._vaultQuery}▏`, top ? `🔑 ${top.name}` : ''];
+            this._suggKeys.forEach((k, i) => {
+                if (k.label)
+                    k.label.text = words[i];
+            });
+            return;
+        }
         this._suggKeys.forEach((k, i) => {
             if (k.label)
                 k.label.text = this._sugg.slotWords[i] ?? '';
@@ -3268,7 +3916,17 @@ class SwipeBoard {
     }
 
     _applySuggestion(slot) {
+        if (this._target === 'vault') {
+            this._endVaultSearch(slot === 2 ? this._vaultResults()[0]?.id ?? null : null);
+            return;
+        }
         const s = this._sugg;
+        if (s.kind === 'vault') {
+            const act = s.actions?.[slot];
+            if (act)
+                this._vaultChip(act);
+            return;
+        }
         const word = s.slotWords[slot];
         if (!word || s.kind === 'message' || !s.kind)
             return;

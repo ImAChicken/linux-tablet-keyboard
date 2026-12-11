@@ -42,6 +42,19 @@ if [ -w /dev/uinput ]; then ok "/dev/uinput is writable (🎮 will work)"
 elif [ -e /dev/uinput ]; then echo "  [info] no access to /dev/uinput — run ./setup-gamepad.sh, then log out and in (only needed for 🎮)"
 else echo "  [info] uinput driver not loaded — run ./setup-gamepad.sh (only needed for 🎮)"; fi
 
+echo "== Bitwarden (🔑)"
+if command -v rbw >/dev/null; then
+  v="$(rbw --version 2>/dev/null | awk '{print $2}')"
+  if [ "$(printf '%s\n%s\n' 1.15.0 "$v" | sort -V | head -1)" = 1.15.0 ]; then ok "rbw $v"; else bad "rbw $v is too old (need 1.15+) — run ./setup-vault.sh"; fi
+  rbw config show 2>/dev/null | grep -q '"email": *"[^"]' && ok "account set" || bad "no account set — run ./setup-vault.sh"
+  rbw config show 2>/dev/null | grep -q '"pinentry": *"pinentry-gnome3"' && ok "uses the GNOME password prompt" \
+    || bad "password prompt isn't pinentry-gnome3 — run ./setup-vault.sh"
+  dpkg -s pinentry-gnome3 >/dev/null 2>&1 && ok "pinentry-gnome3 installed" || bad "pinentry-gnome3 missing — run ./setup-vault.sh"
+  if rbw unlocked >/dev/null 2>&1; then echo "  [info] vault is unlocked"; else echo "  [info] vault is locked"; fi
+else
+  echo "  [info] rbw not installed — run ./setup-vault.sh (only needed for 🔑)"
+fi
+
 echo "== Recent log lines"
 journalctl --user -b -o cat --no-pager 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'
 journalctl -b -o cat --no-pager /usr/bin/gnome-shell 2>/dev/null | grep -i swipeboard | tail -15 | sed 's/^/  /'

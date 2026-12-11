@@ -35,6 +35,7 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         oneHand.add(this._percent(s, 'one-handed-width', 'Width', 'Share of the screen\'s long side (same size in portrait)', 15, 80));
         oneHand.add(this._combo(s, 'one-handed-panel', 'Beside the keyboard', [
             ['emoji', 'Emoji'], ['emoticon', 'Emoticons'], ['symbols', 'Symbols (?123)'], ['numpad', 'F-keys + number pad'], ['clipboard', 'Clipboard'], ['system', 'System (volume, brightness, media)'],
+            ['vault', 'Bitwarden logins (🔑)'],
         ]));
 
         const padGroup = new Adw.PreferencesGroup({
@@ -76,6 +77,23 @@ export default class SwipeBoardPrefs extends ExtensionPreferences {
         });
         s.bind('long-press-ms', lp, 'value', Gio.SettingsBindFlags.DEFAULT);
         behave.add(lp);
+
+        const vault = new Adw.PreferencesGroup({
+            title: 'Bitwarden (🔑)',
+            description: 'Fill logins from your Bitwarden vault. Needs ./setup-vault.sh once. ' +
+                'Passwords are typed straight into the app and never copied, saved or logged; ' +
+                'the vault locks when the screen locks.',
+        });
+        kb.add(vault);
+        vault.add(this._switch(s, 'vault-field-chip', 'Suggest logins in password fields',
+            'Show this site\'s logins above the keyboard in password and email boxes'));
+        const lockRow = new Adw.SpinRow({
+            title: 'Lock after',
+            subtitle: 'Minutes without using it',
+            adjustment: new Gtk.Adjustment({lower: 1, upper: 120, step_increment: 1, page_increment: 5}),
+        });
+        s.bind('vault-lock-minutes', lockRow, 'value', Gio.SettingsBindFlags.DEFAULT);
+        vault.add(lockRow);
 
         // ---------------------------------------------------------- Suggestions
         const sg = new Adw.PreferencesPage({title: 'Suggestions', icon_name: 'edit-find-symbolic'});
