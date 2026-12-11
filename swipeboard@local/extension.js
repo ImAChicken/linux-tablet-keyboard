@@ -203,10 +203,12 @@ const LONG_PRESS = {
 };
 const TOP_ROW_DIGITS = {q: '1', w: '2', e: '3', r: '4', t: '5', y: '6', u: '7', i: '8', o: '9', p: '0'};
 // Gboard's "long press for symbols" layout (top row shows digits instead when there's no number row).
+// Like Gboard, the A and Z rows mirror the ?123 page key for key
+// (@ # $ _ & - + ( ) and * " ' : ; ! ?).
 const GBOARD_SYMBOLS = {
-    q: '%', w: '^', e: '~', r: '|', t: '[', y: ']', u: '<', i: '>', o: '{', p: '}',
-    a: '@', s: '#', d: '&', f: '*', g: '-', h: '+', j: '=', k: '(', l: ')',
-    z: '_', x: '$', c: '"', v: '\'', b: ':', n: ';', m: '/',
+    q: '%', w: '\\', e: '|', r: '=', t: '[', y: ']', u: '<', i: '>', o: '{', p: '}',
+    a: '@', s: '#', d: '$', f: '_', g: '&', h: '-', j: '+', k: '(', l: ')',
+    z: '*', x: '"', c: '\'', v: ':', b: ';', n: '!', m: '?',
 };
 
 const SKIN_TONES = ['\u{1F3FB}', '\u{1F3FC}', '\u{1F3FD}', '\u{1F3FE}', '\u{1F3FF}'];

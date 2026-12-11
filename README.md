@@ -73,8 +73,8 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
   The keyboard icon in the top bar shows or hides it any time (for apps that don't trigger it).
 - **Shift:** tap once for one capital, double-tap for caps lock.
 - **Hold a letter for its symbol**, shown small in the key's corner. This is Gboard's layout:
-  a @ · s # · d & · f * · g - · h + · j = · k ( · l ) · z _ · x $ · c " · v ' · b : · n ; · m /
-  and q–p give % ^ ~ | [ ] < > { }, or the digits 1–0 when the number row is off.
+  a @ · s # · d $ · f _ · g & · h - · j + · k ( · l ) · z * · x " · c ' · v : · b ; · n ! · m ?
+  (the same order as the ?123 page), and q–p give the digits 1–0, or % \\ | = [ ] < > { } when the number row is on.
   Hold and let go to type the symbol, or slide sideways to accents. You can turn this off in settings.
 - **Slide along the space bar** to move the cursor. **Hold the space bar** and it becomes a trackpad for the text cursor:
   slide in any direction, and lift to stop. Hold Shift on the side panel while you do it to select text. **Double-tap space** for ". ".
