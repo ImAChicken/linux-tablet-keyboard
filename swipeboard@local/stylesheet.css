@@ -136,3 +136,4 @@
 .sb-key.sb-pad.sb-pad-combat { background-color: #4a2b2b; color: #f2b8b5; }
 .sb-key.sb-pad.sb-pad-combat.sb-pressed { background-color: #8c3b36; color: #ffffff; }
 .sb-theme-light .sb-key.sb-pad.sb-pad-combat { background-color: #f6d6d4; color: #8c1d18; }
+.sb-key.sb-gap { background-color: transparent; box-shadow: none; }

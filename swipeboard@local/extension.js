@@ -100,18 +100,25 @@ const SPECIAL = {
     TAB15:    {type: 'keyval', key: 'Tab', w: 1.5, text: 'Tab', cls: 'sb-mod', small: true},
     ESC:      {type: 'keyval', key: 'Escape', w: 1, text: 'Esc', cls: 'sb-mod', small: true},
     INS:      {type: 'keyval', key: 'Insert', w: 1, text: 'Ins', cls: 'sb-mod', small: true},
-    DEL:      {type: 'keyval', key: 'Delete', w: 1, text: 'Del', cls: 'sb-mod', small: true},
+    DEL:      {type: 'keyval', key: 'Delete', w: 1, text: 'Del', cls: 'sb-mod', small: true, repeat: true},
+    DEL15:    {type: 'keyval', key: 'Delete', w: 1.5, text: 'Del', cls: 'sb-mod', small: true, repeat: true},
+    HOME15:   {type: 'keyval', key: 'Home', w: 1.5, text: 'Home', cls: 'sb-mod', small: true},
+    END15:    {type: 'keyval', key: 'End', w: 1.5, text: 'End', cls: 'sb-mod', small: true},
+    PGUP15:   {type: 'keyval', key: 'Page_Up', w: 1.5, text: 'PgUp', cls: 'sb-mod', small: true, repeat: true},
+    PGDN15:   {type: 'keyval', key: 'Page_Down', w: 1.5, text: 'PgDn', cls: 'sb-mod', small: true, repeat: true},
+    ENTER4:   {type: 'enter', w: 4, text: '⏎', cls: 'sb-enter'},
+    GAP:      {type: 'noop', w: 1, text: '', cls: 'sb-gap'},
     HOME:     {type: 'keyval', key: 'Home', w: 1, text: 'Home', cls: 'sb-mod', small: true},
     END:      {type: 'keyval', key: 'End', w: 1, text: 'End', cls: 'sb-mod', small: true},
-    PGUP:     {type: 'keyval', key: 'Page_Up', w: 1, text: 'PgUp', cls: 'sb-mod', small: true},
-    PGDN:     {type: 'keyval', key: 'Page_Down', w: 1, text: 'PgDn', cls: 'sb-mod', small: true},
+    PGUP:     {type: 'keyval', key: 'Page_Up', w: 1, text: 'PgUp', cls: 'sb-mod', small: true, repeat: true},
+    PGDN:     {type: 'keyval', key: 'Page_Down', w: 1, text: 'PgDn', cls: 'sb-mod', small: true, repeat: true},
     PRTSC:    {type: 'keyval', key: 'Print', w: 1, text: 'PrtSc', cls: 'sb-mod', small: true},
     MENU:     {type: 'keyval', key: 'Menu', w: 1, text: 'Menu', cls: 'sb-mod', small: true},
     CAPS15:   {type: 'capslock', w: 1.5, text: 'Caps', cls: 'sb-mod', small: true},
-    UP:       {type: 'keyval', key: 'Up', w: 1, text: '↑', cls: 'sb-mod'},
-    DOWN:     {type: 'keyval', key: 'Down', w: 1, text: '↓', cls: 'sb-mod'},
-    LEFT:     {type: 'keyval', key: 'Left', w: 1, text: '←', cls: 'sb-mod'},
-    RIGHT:    {type: 'keyval', key: 'Right', w: 1, text: '→', cls: 'sb-mod'},
+    UP:       {type: 'keyval', key: 'Up', w: 1, text: '↑', cls: 'sb-mod', repeat: true},
+    DOWN:     {type: 'keyval', key: 'Down', w: 1, text: '↓', cls: 'sb-mod', repeat: true},
+    LEFT:     {type: 'keyval', key: 'Left', w: 1, text: '←', cls: 'sb-mod', repeat: true},
+    RIGHT:    {type: 'keyval', key: 'Right', w: 1, text: '→', cls: 'sb-mod', repeat: true},
     // hold-to-use modifiers: down while your finger is on them, like a real key
     H_CTRL:   {type: 'holdmod', key: 'Control_L', text: 'Ctrl', cls: 'sb-mod', small: true},
     H_ALT:    {type: 'holdmod', key: 'Alt_L', text: 'Alt', cls: 'sb-mod', small: true},
@@ -808,8 +815,9 @@ class SwipeBoard {
             {keys: [...'1234567890']},
             {keys: [...'@#$_&-+()/']},
             {keys: [...'%*"\':;!?=~']},
-            {keys: [...'<>[]{}\\|`^']},
-            {keys: ['€', '£', '¥', '…', '•', '°', 'LEFT', 'RIGHT', 'BKSP2']},
+            // navigation: inverted-T arrows with PgUp / PgDn, Home / End, Del around them
+            {keys: ['PGUP15', 'HOME15', 'GAP', 'UP', 'GAP', 'END15', 'BKSP25']},
+            {keys: ['PGDN15', 'DEL15', 'LEFT', 'DOWN', 'RIGHT', 'ENTER4']},
         ];
         const rh = h / rows.length;
 
@@ -2118,6 +2126,26 @@ class SwipeBoard {
 
         if (key.type === 'char')
             this._showPreview(p);
+
+        if (key.type === 'keyval' && key.repeat) {
+            p.mode = 'sysrepeat';
+            const fire = () => {
+                this._holdOpen();
+                this._sendKeyval(keyvalOf(key.key));
+            };
+            fire();
+            p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TUNING.repeatDelayMs, () => {
+                p.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+                    fire();
+                    return GLib.SOURCE_CONTINUE;
+                });
+                return GLib.SOURCE_REMOVE;
+            });
+            this._history = '';
+            this._lastSwipe = null;
+            this._clearSuggestions();
+            return;
+        }
 
         if (key.type === 'sysk' && key.repeat) {
             p.mode = 'sysrepeat';
