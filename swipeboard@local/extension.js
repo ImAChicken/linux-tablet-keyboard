@@ -821,18 +821,7 @@ class SwipeBoard {
         ];
         const rh = h / rows.length;
 
-        // Left edge, laid out like a laptop's: Tab on top, then Caps, Shift,
-        // and Ctrl · Super · Alt along the bottom (modifiers are held like real keys).
-        const colW = Math.min(w * 0.2, rh * 2.7);
-        const colRows = [['H_TAB'], ['CAPSK'], ['H_SHIFT'], ['H_CTRL', 'H_SUPER', 'H_ALT']];
-        const ch = h / colRows.length;
-        colRows.forEach((row, r) => {
-            const kw = colW / row.length;
-            row.forEach((t, c) => {
-                this._addSideKey({...SPECIAL[t], x: x + c * kw, y: y + r * ch, w: kw, h: ch},
-                    {fontScale: row.length > 1 ? 0.22 : 0.26});
-            });
-        });
+        const colW = this._buildModColumn(x, y, w, h, rh);
 
         // Symbols to the right; don't let keys get absurdly wide on a big panel.
         const restX = x + colW + 8;
@@ -930,7 +919,30 @@ class SwipeBoard {
         }));
     }
 
+    // Left edge, laid out like a laptop's: Tab on top, then Caps, Shift, and
+    // Ctrl · Super · Alt along the bottom (modifiers are held like real keys).
+    // Returns its width.
+    _buildModColumn(x, y, w, h, rh = h / 5) {
+        const colW = Math.min(w * 0.2, rh * 2.7);
+        const colRows = [['H_TAB'], ['CAPSK'], ['H_SHIFT'], ['H_CTRL', 'H_SUPER', 'H_ALT']];
+        const ch = h / colRows.length;
+        colRows.forEach((row, r) => {
+            const kw = colW / row.length;
+            row.forEach((t, c) => {
+                this._addSideKey({...SPECIAL[t], x: x + c * kw, y: y + r * ch, w: kw, h: ch},
+                    {fontScale: row.length > 1 ? 0.22 : 0.26});
+            });
+        });
+        this._updateShiftVisuals();
+        return colW;
+    }
+
     _buildClipboard(x, y, w, h) {
+        // modifier column on the left, like the ?123 tab
+        const colW = this._buildModColumn(x, y, w, h);
+        x += colW + 8;
+        w -= colW + 8;
+
         // action row: work on whatever is selected in the app
         const barH = this._rowUnit * 0.85;
         const actions = [['a', 'Select all'], ['x', 'Cut'], ['c', 'Copy'], ['v', 'Paste']];

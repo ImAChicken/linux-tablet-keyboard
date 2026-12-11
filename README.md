@@ -76,7 +76,7 @@ downloads the FUTO Swipe model, and runs a self-test that should print words lik
 - **The space beside the one-handed keyboard** has tabs: **?123** (digits, everyday punctuation, an arrow cluster with PgUp/PgDn, Home/End and Del, which repeat while held,
   and a laptop-style block on its left edge: **Tab**, **Caps**, **Shift**, then **Ctrl · Super · Alt**. Those modifiers work like real keys:
   hold Ctrl and tap C, on either keypad. Tap Super on its own to open the overview), **F+NUM** (F-keys, navigation, modifiers and a number pad), **☺** (full emoji picker),
-  **:3** (emoticons), **📋** (Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it),
+  **:3** (emoticons), **📋** (the same Tab · Caps · Shift · Ctrl · Super · Alt column, Select all · Cut · Copy · Paste buttons, plus the last 12 things you copied; tap one to paste it),
   **🔊** (volume −/mute/+, mic mute, brightness −/+, previous/play/next/stop and screenshot; volume and brightness
   repeat while held) and **🎮** (the game controller, full width).
   Copied text is kept in memory only, and copies that a password manager marks as secret are skipped.
