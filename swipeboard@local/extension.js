@@ -141,6 +141,8 @@ const keyvalOf = name => Clutter[`KEY_${name}`];
 const BOTTOM_LETTERS = ['SYM', 'EMOJI', ',', 'SPACE', '.', 'HIDE', 'ENTER'];
 const BOTTOM_SYMBOLS = ['ABC', 'EMOJI', 'FN', ',', 'SPACE2', '.', 'HIDE', 'ENTER'];
 const BOTTOM_PANELS = ['ABC', 'P_EMOJI', 'P_EMOTE', 'P_PAD', 'SPACE_P', 'HIDE', 'BKSP2'];
+// One-handed: the side panel already has its own 🎮 tab.
+const BOTTOM_PANELS_SIDE = ['ABC', 'P_EMOJI', 'P_EMOTE', 'SPACE35', 'HIDE', 'BKSP2'];
 
 const LAYERS = {
     letters: [
@@ -701,7 +703,7 @@ class SwipeBoard {
             else
                 this._buildEmoticonPanel(topRow, y, contentH);
             if (this._layer !== 'gamepad')
-                this._buildKeyRow({keys: BOTTOM_PANELS}, y + contentH, bottomH);
+                this._buildKeyRow({keys: this._side ? BOTTOM_PANELS_SIDE : BOTTOM_PANELS}, y + contentH, bottomH);
             for (const k of this._keys) {
                 if (k.type === 'layer' && k.to === this._layer)
                     k.actor.add_style_class_name('sb-active');
